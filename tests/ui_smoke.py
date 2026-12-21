@@ -14,7 +14,7 @@ def main():
             env.pop(k,None)
         native=(ROOT/"LabWatch.exe").is_file()
         # A local instance, isolated database and a synthetic administrator. Never enroll on the live service.
-        start="import labwatch.panel as panel;panel.ORIGIN="+repr(origin)+";import railway_entry;railway_entry.main()"
+        start="import labwatch.panel as panel;panel.ORIGIN='http://127.0.0.1';import railway_entry;railway_entry.main()"
         proc=subprocess.Popen([sys.executable,"-B","-c",start],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         def request(path,key=None,body=None):
             data=None if body is None else json.dumps(body).encode()
