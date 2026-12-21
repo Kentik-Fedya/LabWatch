@@ -125,7 +125,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   response.headers["X-Content-Type-Options"]="nosniff"
   response.headers["Referrer-Policy"]="no-referrer"
   response.headers["X-Frame-Options"]="DENY"
-  response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+  response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
   return response
  def bearer(auth):
   if not auth or not auth.startswith("Bearer ") or len(auth)>180 or not re.fullmatch(r"[A-Za-z0-9_-]+",auth[7:]):raise HTTPException(401,"Требуется действующий ключ")
