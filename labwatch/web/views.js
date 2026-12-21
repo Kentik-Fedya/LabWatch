@@ -1,0 +1,69 @@
+'use strict';
+const uiIcons={
+ brand:'<rect x="1.5" y="3" width="21" height="15" rx="2"/><path d="M9 22h6M12 18v4M4 10h4l2-4 3.8 9 2.2-5h4"/>',
+ overview:'<path d="M3 10 12 2l9 8v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1z"/>',
+ devices:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M3 17h18l2 2a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1z"/>',
+ checkout:'<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>',
+ readiness:'<circle cx="12" cy="12" r="10"/><path d="m7.5 12 3 3 6-6"/>',
+ incidents:'<path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01"/>',
+ journal:'<rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/>',
+ assistant:'<path d="M10 2c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 15l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>',
+ team:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 3.5a4 4 0 0 1 0 7.5m2 3a5 5 0 0 1 4 5v2"/>',
+ issued:'<path d="M12 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-6m-9 1Q11 6 21 6m-4-4 4 4-4 4"/>',
+ person:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19q7-9 14 0"/>',
+ plus:'<path d="M3 12h18M12 3v18"/>',right:'<path d="M3 12h17m-6-6 6 6-6 6"/>',
+ logout:'<path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5m-1-9h12m-5-5 5 5-5 5"/>',
+ download:'<path d="M12 3v12m-5-5 5 5 5-5M3 16v4h18v-4"/>',
+ battery:'<rect x="1" y="6" width="19" height="12" rx="2"/><path d="M23 10v4"/><rect x="4" y="9" width="11" height="6" rx=".7" fill="currentColor" stroke="none"/>'
+};
+function overview(){
+ if(!rooms().includes(config.room))config.room=rooms()[0]||'';
+ const r=localReadiness();
+ const band=rooms().length?'<section class="readiness"><h2>Готовность <br>к занятию</h2><select id="overview-room" name="room" aria-label="Кабинет">'+roomOptions(config.room)+'</select><div class="ready-row">'+
+ [['Требуется',config.required,''],['Готовы',r.confirmed,'green'],['Дефицит',r.deficit,r.deficit?'red':'green']].map(([label,n,cl])=>'<div class="val"><span>'+label+'</span><strong class="'+cl+'">'+n+'</strong></div>').join('')+
+ '</div>'+btn('readiness-go','Проверить')+'</section>':
+ '<section class="first-run">'+ico('devices')+'<div><h2>Подключите первый ноутбук</h2><p>'+(isAdmin()?'Введите ID и кабинет. Скачайте персональный файл для Windows и запустите его на учебном ПК.':'Попросите администратора подключить ноутбук. После первого замера здесь появятся показатели.')+'</p></div></section>';
+ return stats()+band+(snap.devices.length?panel('Устройства',tableDevices(snap.devices.slice(0,8)),btn('nav-devices','Все устройства '+ico('right'),'','link-button')):'')+
+ (snap.devices.length?panel('Активные инциденты',tableInc(active().slice(0,8))):'')
+}
+function stats(){
+ return '<div class="stats">'+[['devices','Устройств',snap.counts.total,'devices'],['readiness','Готовы',snap.counts.ready,'readiness'],['issued','Выданы',snap.counts.issued,'checkout'],['incidents','Инциденты',snap.counts.incidents,'incidents']].map(([icon,title,value,section])=>'<button type="button" class="stat" data-action="nav" data-page="'+section+'">'+ico(icon)+'<span><strong>'+value+'</strong>'+title+'</span></button>').join('')+'</div>'
+}
+function tableDevices(list,actions=false){
+ if(!list.length)return '<p class="empty">Устройств не найдено</p>';
+ return '<div class="table-wrap"><table class="inventory"><thead><tr><th>Устройство</th><th>Кабинет</th><th>Состояние</th><th>CPU</th><th>RAM</th><th>Диск</th><th>Заряд</th><th>Последний замер</th>'+(actions?'<th>Метка</th>':'')+'</tr></thead><tbody>'+list.map(d=>
+ '<tr><td class="device-id">'+btn('device',ico('devices')+e(d.id),d.id,'link-button')+(d.label&&d.label!==d.id?'<small>'+e(d.label)+'</small>':'')+'</td><td>'+e(d.room)+'</td><td title="'+e(d.readiness_reason||'')+'">'+deviceBadge(d)+'</td><td>'+metric(d.cpu)+'</td><td>'+metric(d.ram)+'</td><td>'+metric(d.disk)+'</td><td>'+batteryMetric(d)+'</td><td>'+dt(d.last_seen)+'</td>'+(actions?'<td>'+btn('qr','QR',d.id,'flat btn-sm')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>'
+}
+function devices(){
+ const ds=snap.devices.filter(d=>[d.id,d.label,d.room].join(' ').toLowerCase().includes(filter.toLowerCase()));
+ const form='<form id="register-form" class="form-row"><label>ID ноутбука<input name="device_code" value="'+e(registerData.device_code||'')+'" required maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_\\-]*" placeholder="PC-01" title="Латиница, цифры, дефис или подчёркивание"></label>'+
+ '<label>Название<input name="label" maxlength="60" placeholder="Необязательно" value="'+e(registerData.label)+'"></label>'+
+ '<label>Кабинет или кампус<input name="room" required maxlength="80" value="'+e(registerData.room)+'"></label>'+
+ btn('submit-form',snap.installer?'Подготовить файл':'Создать токен','','primary')+'</form>';
+ const option=snap.installer?'<label class="check-line"><input form="register-form" type="checkbox" name="allow_repair" '+(registerData.allow_repair?'checked':'')+'>Разрешить восстановление кеша LabWatch только после подтверждения сотрудником</label>':'';
+ return (isAdmin()?panel('Подключить ноутбук','<div class="panel-body">'+form+option+'</div>'):'')+panel('Все устройства',tableDevices(ds,true),'<input aria-label="Поиск по устройствам" id="device-filter" placeholder="ID, название или кабинет" value="'+e(filter)+'">')
+}
+function agents(){
+ if(!isAdmin())return '';
+ const list=snap.devices.filter(d=>d.kind==='real');
+ const attention=new Set(active().map(i=>i.device_id));
+ const groups=[['all','Все',()=>true],['issues','С ошибками',d=>attention.has(d.id)],['quiet','Без связи',d=>!d.fresh&&!d.paused],['paused','На паузе',d=>d.paused]];
+ const query=desk.agentQuery.trim().toLowerCase();
+ const tests=groups.find(g=>g[0]===desk.agentGroup)[2];
+ const ds=list.filter(d=>tests(d)&&[d.id,d.label,d.room].join(' ').toLowerCase().includes(query));
+ const choices=groups.map(([key,label,match])=>'<button type="button" class="chip" data-action="agent-filter" data-id="'+key+'" aria-pressed="'+(desk.agentGroup===key)+'">'+label+' · '+list.filter(match).length+'</button>').join('');
+ const rows=ds.map(d=>{
+  const version=d.agent_version?'v'+e(d.agent_version):d.fresh?'Прежняя версия':d.connected?'Ожидает замер':d.pair_pending?'Ожидает установки':'Нет привязки';
+  const info=d.checking?'Ждём ответ агента…':d.check_timeout?'Нет ответа на запрос':d.paused?(d.control_at?'Пауза подтверждена':'Ожидаем подтверждение'):d.checked_at?'Проверен · '+dt(d.checked_at):d.last_seen?'Замер · '+dt(d.last_seen):'';
+  const problem=active().find(i=>i.device_id===d.id);
+  return '<article class="agent-row"><div><strong>'+e(d.id)+'</strong> · '+e(d.room)+'<p class="muted small">'+(d.id!==d.label?e(d.label)+' · ':'')+version+'</p></div>'+
+   '<div>'+deviceBadge(d)+'<p class="small muted">'+e(info)+'</p>'+(problem?btn('incident',e(problem.title),problem.id,'link-button'):'')+'</div>'+
+   '<div class="actions">'+(d.agent_version&&d.fresh&&!d.checking?btn('diagnose','Проверить сейчас',d.id,'flat btn-sm'):'')+
+   (d.agent_version?btn('pause',d.paused?'Возобновить':'Пауза',d.id,'flat btn-sm'):'')+
+   btn('device','Управление',d.id,'secondary btn-sm')+'</div></article>'
+ }).join('');
+ const search='<input id="agent-filter" aria-label="Поиск агентов" value="'+e(desk.agentQuery)+'" placeholder="ID, название или кабинет">';
+ return panel('Агенты Windows','<div class="panel-body"><div class="chips">'+choices+'</div>'+
+ (rows||'<p class="empty">'+(list.length?'По запросу ничего не найдено.':'Добавьте ноутбук. Установщик появится после ввода ID и кабинета.')+'</p>')+
+ '<p class="note">Агент проверяет запросы раз в 10 секунд, пока ПК включён и в сети. Во сне новые замеры могут не поступать. Настройки подключения и отзыв доступа находятся в разделе «Управление».</p></div>',search)
+}

@@ -59,7 +59,9 @@ class Panel(unittest.TestCase):
     self.assertIn(self.post("devices/QA-01/"+name,{"paused":True} if name=="pause" else {},h).status_code,(401,403))
   self.assertTrue(self.post("devices/QA-01/pause",{"paused":True}).json()["paused"])
   self.assertTrue(self.sample(cpu=97).json()["paused"])
+  self.assertIsNone(self.state()["devices"][0]["control_at"])
   self.assertTrue(self.post("agent/QA-01/control",{},self.agent).json()["paused"])
+  self.assertIsNotNone(self.state()["devices"][0]["control_at"])
   self.assertEqual(self.state()["devices"][0]["state"],"paused")
   self.assertEqual(self.s.db.execute("SELECT COUNT(*) FROM samples").fetchone()[0],1)
   self.assertFalse(self.post("devices/QA-01/pause",{"paused":False}).json()["paused"])
@@ -68,6 +70,15 @@ class Panel(unittest.TestCase):
   self.sample();self.assertEqual(self.state()["devices"][0]["state"],"ready")
   self.assertEqual(self.post("devices/QA-01/detach").status_code,200)
   self.assertEqual(self.sample().status_code,401)
+ def test_repairing_device_is_not_a_new_connection(self):
+  self.enroll();self.sample()
+  self.assertFalse(self.state()["devices"][0]["pair_pending"])
+  self.post("devices/QA-01/pair")
+  d=self.state()["devices"][0]
+  self.assertTrue(d["fresh"] and d["pair_pending"])
+  with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
+   self.assertEqual(self.post("ai/configure",{"provider":"SandBase","model":"test/model","key":self.agent["Authorization"][7:]}).status_code,422)
+   conn.assert_not_called()
  def test_event_counters_and_check(self):
   self.enroll()
   self.assertEqual(self.sample(system_events={"raw":"unexpected"}).status_code,422)

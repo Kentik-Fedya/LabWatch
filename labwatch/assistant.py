@@ -155,7 +155,9 @@ def assistant_reply(advisor, snap, device_id, question, external, history):
         if device["issued"]:
             local.append("Ноутбук уже выдан. Возврат доступен даже без связи.")
         if device["state"]=="unknown":
-            local.append("Ждём первый замер. В карточке ПК создайте код подключения, запустите LabWatch.exe install и вставьте код.")
+            local.append("Ждём первый замер. После установки проверьте сеть и состояние службы LabWatch. Если файл не скачали или код истёк, администратор может выбрать «Подключить заново».")
+        elif device["state"]=="paused":
+            local.append("Сбор приостановлен. Администратор может возобновить его в карточке агента.")
         elif device["state"] in ("sleep_expected","waking"):
             local.append("Последнее событие питания — сон или пробуждение. Дождитесь актуального замера.")
         elif device["state"]=="ready":
@@ -166,7 +168,7 @@ def assistant_reply(advisor, snap, device_id, question, external, history):
     else:
         local.append(f'Готовы {counts["ready"]} из {counts["total"]}. Выдано {counts["issued"]}. Открытых инцидентов {counts["incidents"]}.')
         if not counts["total"]:
-            local.append("Нажмите «Добавить устройство», укажите ID и кабинет. Код из окна подключения понадобится установщику.")
+            local.append("Нажмите «Добавить устройство», укажите ID и кабинет. Скачайте индивидуальный файл для Windows. Код установки уже в нём.")
         else:
             choices=[d["id"] for d in snap["devices"] if d["state"]=="ready"]
             if choices: local.append("Можно выдать — "+", ".join(choices[:12])+".")

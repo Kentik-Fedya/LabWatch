@@ -1,22 +1,46 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fde7f0">
 <title>LabWatch — школьная техника</title>
-<link rel="stylesheet" href="/static/style.css">
-<script defer src="/static/app.js?v=0.6.1"></script>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css?v=070">
+<script defer src="/static/views.js?v=070"></script>
+<script defer src="/static/workspace.js?v=070"></script>
+<script defer src="/static/app.js?v=070"></script>
 </head>
 <body>
 <div id="login" class="login-view">
- <div class="login-box"><div class="login-brand">LabWatch</div><h1>Вход в панель</h1><p>Вход по ключу, без самостоятельной регистрации. Для администратора Railway — значение LABWATCH_ADMIN_KEY из Variables. Для куратора — персональный ключ, выданный IT.</p>
- <form id="login-form"><label>Ключ сотрудника<input id="key" type="password" required autocomplete="off"></label><button class="primary" type="submit">Войти</button><div id="login-error" class="form-error" role="alert"></div></form>
- <p class="muted small">Доступ только для уполномоченных сотрудников</p></div>
+ <div class="login-box">
+  <div class="brand"><span class="brand-symbol"></span>LabWatch</div>
+  <h1>Вход в кабинет</h1>
+  <form id="login-form">
+   <label>Ключ сотрудника<input id="key" type="password" required autocomplete="off" placeholder="Вставьте ключ доступа"></label>
+   <button class="primary" type="submit">Войти</button>
+   <div id="login-error" class="form-error" role="alert"></div>
+  </form>
+  <details><summary>Где взять ключ?</summary><p>Администратор найдёт <code>LABWATCH_ADMIN_KEY</code> в Railway → LabWatch → Variables. Куратору нужен личный ключ от администратора.</p><p>Подключайте учебный ПК через установщик. Входить на нём в кабинет не нужно.</p></details>
+ </div>
 </div>
 <div class="shell hidden" id="shell">
- <aside class="sidebar"><div class="brand">LabWatch</div><nav id="nav" aria-label="Основное меню"></nav><div class="side-bottom"><div id="ai-side" class="small"></div><button id="logout" class="side-logout">Выйти</button><div class="small side-version">LabWatch v0.6.1</div></div></aside>
- <main class="main"><header class="topbar"><div><h1 id="page-title">Обзор</h1><p id="subtitle">Школьная техника</p></div><div><div class="connection"><span id="connection-dot"></span><span id="connection-text">Локальный тест</span></div><div id="last-refresh" class="small muted right">—</div></div></header>
- <div id="error" class="error-box hidden" role="alert"></div><div id="toast" class="toast hidden" role="status"></div>
- <div id="view"></div></main>
+ <aside class="sidebar">
+  <div class="brand"><span class="brand-symbol"></span>LabWatch</div>
+  <nav id="nav" aria-label="Основное меню"></nav>
+  <div class="side-bottom"><span id="subtitle"></span><button id="logout" class="nav-button">Выйти</button></div>
+ </aside>
+ <main class="main">
+  <header class="topbar"><h1 id="page-title">Обзор</h1>
+   <div class="top-actions">
+    <div class="connection"><span id="connection-dot"></span><span id="connection-text">На связи</span></div>
+    <button class="primary hidden" id="add-device" type="button" data-action="new-device">Добавить устройство</button>
+   </div>
+  </header>
+  <div id="error" class="error-box hidden" role="alert"></div><div id="toast" class="toast hidden" role="status"></div>
+  <div id="view"></div>
+  <footer><span id="last-refresh"></span><span id="ai-side"></span><span>LabWatch 0.7</span></footer>
+ </main>
 </div>
-<dialog id="dialog" class="dialog"><div id="dialog-content"></div></dialog>
+<dialog id="dialog" class="dialog" aria-labelledby="modal-heading"><div id="dialog-content"></div></dialog>
 </body></html>

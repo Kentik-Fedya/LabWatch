@@ -1,5 +1,5 @@
 """Optional browser integration smoke test; requires local Playwright + Chromium."""
-import json, os, secrets, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request, uuid
+import json, os, re, secrets, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request, uuid
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 ROOT=Path(__file__).resolve().parents[1]
@@ -10,7 +10,12 @@ def main():
             sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
         origin=f"http://127.0.0.1:{port}"
         env=os.environ.copy();env.update(LABWATCH_DATA_DIR=tmp,LABWATCH_ADMIN_KEY=admin,PORT=str(port));env.pop("SANDBASE_API_KEY",None)
-        proc=subprocess.Popen([sys.executable,str(ROOT/"railway_entry.py")],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        for k in ("LABWATCH_AI_PROBE","RAILWAY_PROJECT_ID","RAILWAY_VOLUME_MOUNT_PATH"):
+            env.pop(k,None)
+        native=(ROOT/"LabWatch.exe").is_file()
+        # A local instance, isolated database and a synthetic administrator. Never enroll on the live service.
+        start="import labwatch.panel as panel;panel.ORIGIN="+repr(origin)+";import railway_entry;railway_entry.main()"
+        proc=subprocess.Popen([sys.executable,"-B","-c",start],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         def request(path,key=None,body=None):
             data=None if body is None else json.dumps(body).encode()
             headers={"Content-Type":"application/json"}
@@ -25,6 +30,7 @@ def main():
             with sync_playwright() as pw:
                 browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_BIN") or None,headless=True)
                 p=browser.new_page(viewport={"width":1280,"height":800})
+                p.set_default_timeout(7000)
                 errors=[];p.on("pageerror",lambda e: errors.append(str(e)))
                 p.on("dialog",lambda dialog:dialog.accept())
                 p.goto(origin)
@@ -33,31 +39,54 @@ def main():
                 expect(p.locator("#login-error")).to_contain_text("Войдите",timeout=6000)
                 p.locator("#key").fill(admin);p.locator("#login-form button").click()
                 expect(p.locator("#shell")).to_be_visible(timeout=6000)
-                def navigate(title):p.get_by_role("button",name=title,exact=True).click()
+                def navigate(title):p.locator("#nav").get_by_role("button",name=title,exact=True).click()
                 def register(device):
                     navigate("Устройства")
-                    p.locator("#register-form [name=id]").fill(device)
+                    p.locator("#register-form [name=device_code]").fill(device)
                     p.locator("#register-form [name=label]").fill("Test "+device)
                     p.locator("#register-form [name=room]").fill("QA")
                     # Wait across a polling refresh while a form input is focused.
                     p.wait_for_timeout(3200)
-                    assert p.locator("#register-form [name=id]").input_value()==device
+                    assert p.locator("#register-form [name=device_code]").input_value()==device
                     assert p.locator("#register-form button").get_attribute("type")=="button"
                     with p.expect_response(lambda r:r.url.endswith("/api/devices") and r.request.method=="POST") as created:
                         p.locator("#register-form button").click()
                     assert created.value.status==200
                     assert p.url.rstrip("/")==origin
                     expect(p.locator("#shell")).to_be_visible()
-                    expect(p.locator("#token-code")).to_be_visible(timeout=6000)
-                    token=p.locator("#token-code").inner_text()
+                    if native:
+                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch.exe install")
+                        with p.expect_download() as downloaded:
+                            p.locator("dialog [data-action=installer]").click()
+                        attachment=downloaded.value
+                        assert attachment.suggested_filename=="LabWatch.exe"
+                        blob=attachment.path().read_bytes()
+                        attachment.delete()
+                        binary=(ROOT/"LabWatch.exe").read_bytes()
+                        assert len(binary)>500000 and binary.startswith(b"MZ") and admin.encode() not in blob
+                        marker=b"\nLABWATCH-PAIR-V1:"
+                        assert blob.startswith(binary+marker)
+                        code=blob[len(binary+marker):].decode()
+                        reply=request("/api/enroll",body={"code":code})
+                        assert reply["device"]==device.upper()
+                        token=reply["token"]
+                        assert token.encode() not in blob
+                        try:
+                            request("/api/enroll",body={"code":code})
+                        except urllib.error.HTTPError as ex:assert ex.code==410
+                        else:raise AssertionError("Pairing code replayed")
+                        print("PASS one-use installer",len(blob),"bytes",flush=True)
+                    else:
+                        expect(p.locator("#token-code")).to_be_visible(timeout=6000)
+                        token=p.locator("#token-code").inner_text()
                     p.locator("dialog button[data-action=close]").click()
                     expect(p.locator("#token-code")).to_have_count(0)
                     p.wait_for_timeout(200)
                     return token
                 agent=register("qa-01")
-                print("PASS login rejection + authorized login + lowercase device ID / token display",flush=True)
+                print("PASS login rejection + authorized login + lowercase device ID and registration",flush=True)
                 def sample(**kwargs):
-                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
+                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.7.0","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
                 request("/api/agent/QA-01/telemetry",agent,sample())
                 navigate("Выдача")
                 p.locator("#checkout-form [name=device]").fill("labwatch: qa-01")
@@ -90,7 +119,76 @@ def main():
                 expect(p.locator("#dialog-content")).to_contain_text("Что проверить",timeout=6000)
                 p.locator("dialog button[data-action=close]").click()
                 print("PASS RAM/battery incidents and rule-based diagnosis",flush=True)
-                p.set_viewport_size({"width":390,"height":844})
+                def idle():
+                    p.wait_for_function("() => !busy")
+                def close():
+                    p.locator("dialog [data-action=close]").click()
+                    expect(p.locator("dialog")).not_to_be_visible()
+                idle()
+                navigate("Агенты")
+                p.locator("#agent-filter").fill("qa-01")
+                expect(p.locator(".agent-row")).to_have_count(1)
+                p.locator(".agent-row [data-action=diagnose]").click()
+                expect(p.locator("dialog")).to_contain_text("Диагностика запрошена")
+                code=request("/api/agent/QA-01/telemetry",agent,sample())["diagnostic_id"]
+                request("/api/agent/QA-01/telemetry",agent,sample(diagnostic_id=code,system_events={"disk":2,"restarts":0,"crashes":None}))
+                expect(p.locator("dialog")).to_contain_text("Получен ответ на запрос",timeout=7000)
+                expect(p.locator("dialog")).to_contain_text("Ошибки диска")
+                p.locator("dialog [data-action=pause]").click()
+                expect(p.locator("dialog")).to_contain_text("Возобновить сбор")
+                assert request("/api/agent/QA-01/control",agent,{})["paused"]
+                expect(p.locator("dialog")).to_contain_text("Пауза подтверждена",timeout=7000)
+                p.locator("dialog [data-action=pause]").click()
+                expect(p.locator("dialog")).to_contain_text("Приостановить сбор")
+                assert not request("/api/agent/QA-01/control",agent,{})["paused"]
+                request("/api/agent/QA-01/telemetry",agent,sample())
+                expect(p.locator("dialog [data-action=diagnose]")).to_be_visible(timeout=7000)
+                print("PASS admin agent search, on-demand events, pause confirmation and resume",flush=True)
+                p.locator("dialog [data-action=ask-device]").click()
+                expect(p.locator("#assistant-device")).to_have_value("QA-01")
+                p.locator("#assistant-form textarea").fill("Что с ноутбуком?")
+                p.locator("#assistant-form button.primary").click()
+                expect(p.locator("#answers")).to_contain_text("CPU 20%")
+                p.locator("[data-action=ai-settings]").click()
+                expect(p.locator("#model-form input[type=password]")).to_be_visible()
+                idle();close()
+                p.locator("[data-action=share]").click()
+                expect(p.locator("#team-form textarea")).to_have_value(re.compile('Сводка'))
+                expect(p.locator("#messages")).to_contain_text("пока нет")
+                p.locator("#team-form textarea").fill("Тестовая сводка")
+                p.locator("#team-form button").click()
+                expect(p.locator("#messages")).to_contain_text("Тестовая сводка")
+                idle()
+                p.locator("#member-form input").fill("QA-CURATOR")
+                p.locator("#member-form button").click()
+                key=p.locator("#staff-key").inner_text()
+                idle();close()
+                print("PASS local assistant, model settings, draft, isolated staff chat and curator creation",flush=True)
+                for width in (1280,390):
+                    p.set_viewport_size({"width":width,"height":844})
+                    for title in ["Обзор","Устройства","Агенты","Выдача","Инциденты","Готовность","Команда","Помощник","Журнал"]:
+                        navigate(title)
+                        expect(p.locator("#page-title")).to_have_text(title)
+                        assert p.evaluate("document.documentElement.scrollWidth <= window.innerWidth+1"),(width,title)
+                print("PASS nine pages at desktop and mobile widths",flush=True)
+                navigate("Агенты")
+                p.locator(".agent-row [data-action=device][data-id=QA-01]").click()
+                p.locator("dialog [data-action=detach]").click()
+                expect(p.locator("dialog [data-action=detach]")).to_have_count(0)
+                idle();close()
+                try:request("/api/agent/QA-01/telemetry",agent,sample())
+                except urllib.error.HTTPError as ex:assert ex.code==401
+                else:raise AssertionError("Detached agent still reporting")
+                p.locator("#logout").click()
+                p.locator("#key").fill(key);p.locator("#login-form button").click()
+                expect(p.locator("#shell")).to_be_visible()
+                expect(p.locator("#nav [data-page=agents]")).to_have_count(0)
+                navigate("Устройства")
+                expect(p.locator("#register-form")).to_have_count(0)
+                p.locator("#view [data-action=device][data-id=QA-01]").click()
+                expect(p.locator("dialog")).not_to_contain_text("Управление агентом")
+                close()
+                print("PASS revoked device blocked and curator controls restricted",flush=True)
                 expect(p.locator("#logout")).to_be_visible()
                 p.locator("#logout").click();expect(p.locator("#login")).to_be_visible()
                 assert not errors,errors

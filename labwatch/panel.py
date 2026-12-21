@@ -34,6 +34,9 @@ class Question(Body):
 class Member(Body):
     username:StaffCode
 
+def installer_available(request,surface):
+    return surface=="cloud" and request.url.hostname==ORIGIN.split("//")[1] and SETUP.is_file()
+
 def routes(app,store,staff,admin,actor,settings,surface):
     @app.post("/api/enroll")
     def enroll(b:PairCode):
@@ -58,7 +61,7 @@ def routes(app,store,staff,admin,actor,settings,surface):
 
     @app.post("/api/installer")
     def download(b:PairCode,request:Request,user:Annotated[dict,Depends(admin)]):
-        if surface!="cloud" or request.url.hostname!=ORIGIN.split("//")[1] or not SETUP.is_file():
+        if not installer_available(request,surface):
             raise Fault(409,"Установщик доступен на основном домене Railway.")
         store.check_pair(b.code)
         # Standard non-executable trailer: no scripts or admin/device/AI keys.
@@ -74,8 +77,8 @@ def routes(app,store,staff,admin,actor,settings,surface):
     @app.post("/api/ai/configure")
     def configure(b:Credentials,user:Annotated[dict,Depends(admin)]):
         key=b.key.get_secret_value().strip()
-        if store.staff_access(key) or key.startswith("LW-"):
-            raise Fault(422,"Введите ключ провайдера ИИ, не ключ сотрудника или код установки.")
+        if store.is_internal_key(key) or key.startswith("LW-"):
+            raise Fault(422,"Здесь нужен ключ провайдера ИИ. Ключи LabWatch не подходят.")
         return settings.change(actor(user),from_preset(b.provider,b.model,key))
 
     @app.post("/api/ai/check")

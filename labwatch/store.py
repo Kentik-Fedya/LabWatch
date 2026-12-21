@@ -156,6 +156,10 @@ class Store:
   with self.lock:
    r=self.db.execute("SELECT id,role FROM staff WHERE token_hash=? AND active=1",(digest(token),)).fetchone()
    return dict(r) if r else None
+ def is_internal_key(self,token):
+  with self.lock:
+   value=digest(token)
+   return self.db.execute("SELECT 1 FROM staff WHERE token_hash=? UNION ALL SELECT 1 FROM devices WHERE token_hash=? LIMIT 1",(value,value)).fetchone() is not None
  def policy(self,id,token):
   with self.tx() as c:
    self.authorize(id,token)
@@ -287,7 +291,6 @@ class Store:
  def _ingest(self,c,id,s,claim=True):
   d=self._device(c,id); now=self.clock(); self._expire(c)
   if d["paused"]:
-   c.execute("UPDATE devices SET control_at=? WHERE id=?",(now,id))
    return {"paused":True,"job":None}
   if d["kind"]=="real" and s.get("measured_at") is not None and abs(now-s["measured_at"])>45:
    raise Fault(409,"Просроченная телеметрия или неверное время устройства")
@@ -415,6 +418,7 @@ class Store:
   state=self._state(c,d); fresh=self._fresh(d); loan=self._loan(c,d["id"])
   return {k:d[k] for k in ("id","label","room","kind","last_seen")} | {
    "paused":bool(d["paused"]),"control_at":d["control_at"],
+   "pair_pending":bool(c.execute("SELECT 1 FROM enrollment WHERE device_id=? AND expires>?",(d["id"],self.clock())).fetchone()),
    "agent_version":d["agent_version"],"events_at":d["events_at"],"checked_at":d["checked_at"],
    "connected":bool(d["token_hash"]),"system_events":json.loads(d["system_events"]) if d["system_events"] else None,
    "checking":bool(d["diagnostic_id"] and self.clock()-d["diagnostic_at"]<60),

@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 from .store import Store, Fault
 from .assistant import ModelSettings
-from .panel import routes,SETUP
+from .panel import routes,installer_available
 from fastapi.exceptions import RequestValidationError
 from . import __version__
 
@@ -162,7 +162,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  @app.get("/health")
  def health():return {"ok":True,"version":__version__}
  @app.get("/api/state")
- def state(identity:Annotated[dict,Depends(staff)]):return store.snapshot()|{"demo":demo,"version":__version__,"staff":identity,"installer":surface=="cloud" and SETUP.is_file()}|settings.public
+ def state(request:Request,identity:Annotated[dict,Depends(staff)]):return store.snapshot()|{"demo":demo,"version":__version__,"staff":identity,"installer":installer_available(request,surface)}|settings.public
  @app.post("/api/devices")
  def register(b:Registration,identity:Annotated[dict,Depends(admin)]):
   label=b.label.strip();room=b.room.strip()

@@ -5,12 +5,25 @@ RUN go mod download golang.org/x/sys
 COPY native/ ./
 RUN gofmt -w *.go && go test ./... && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/LabWatch.exe .
 
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 RUN groupadd -g 10001 labwatch && useradd -u 10001 -g 10001 -M labwatch
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+FROM base AS browser-test
+RUN apt-get update -qq && apt-get install -y --no-install-recommends chromium-headless-shell fonts-liberation >/dev/null && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir playwright==1.56.0
+COPY --from=windows-build /out/LabWatch.exe ./LabWatch.exe
+COPY labwatch ./labwatch
+COPY railway_entry.py agent.py run.py ./
+COPY tests/ui_smoke.py tests/ui_smoke.py
+RUN CHROMIUM_BIN=/usr/bin/chromium-headless-shell python -B tests/ui_smoke.py && touch /tmp/verified
+
+FROM base AS release
+COPY --from=browser-test /tmp/verified /tmp/verified
+RUN rm /tmp/verified
 COPY labwatch ./labwatch
 COPY railway_entry.py agent.py run.py ./
 COPY --from=windows-build /out/LabWatch.exe ./LabWatch.exe
