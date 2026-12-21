@@ -106,7 +106,7 @@ function assistant(){
  const modelChoices=models.map(([key,title])=>'<option value="'+key+'" '+(key===desk.mode?'selected':'')+'>'+e(title)+'</option>').join('');
  const intro='<div class="chat-welcome"><div class="chat-mark">'+ico('brand')+'</div><h2>'+(selected?'Разберёмся с '+e(selected):'Что проверить?')+'</h2>'+
  '<p class="muted">'+(selected?'Показатели и события выбранного ноутбука':'Можно выбрать ноутбук или задать вопрос обо всём кабинете.')+'</p><div class="prompts">'+
- (selected?['Покажи ошибки '+selected,'Проверь '+selected,'Установи VS Code на '+selected]:['Какие ноутбуки готовы к выдаче?','Где сейчас не хватает памяти?','Установи VS Code на все ПК']).map((q,i)=>btn('suggest',ico(['devices','brand','software'][i])+'<span>'+e(q)+'</span>'+ico('right'),q,'suggestion')).join('')+'</div></div>';
+ (selected?['Покажи ошибки '+selected,'Проверь '+selected,'Установи VS Code на '+selected]:['Какие ноутбуки готовы к выдаче?','Проверь все ПК','Установи VS Code на все ПК']).map((q,i)=>btn('suggest',ico(['devices','brand','software'][i])+'<span>'+e(q)+'</span>'+ico('right'),q,'suggestion')).join('')+'</div></div>';
  const thread=desk.history.map(turnHtml).join('');
  return '<section class="conversation"><header class="context-bar"><div>'+ico('devices')+'<select id="assistant-device" aria-label="Контекст диалога" '+(desk.aiWait?'disabled':'')+'>'+targets+'</select></div>'+
  (selected?btn('device','Карточка ПК',selected,'link-button btn-sm'):'')+
@@ -130,7 +130,32 @@ function checkStatus(id){
  const logs=d.system_events||{};
  return 'Замер '+dt(d.checked_at)+' · CPU '+Math.round(d.cpu)+'% · RAM '+Math.round(d.ram)+'% · Диск '+Math.round(d.disk)+'%\nЗа 24 часа · сбои питания '+(logs.restarts??'—')+', диска '+(logs.disk??'—')+', приложений '+(logs.crashes??'—')
 }
+function batchStatus(batch){
+ const map=new Map(snap.devices.map(d=>[d.id,d]));
+ if(snap.now>batch.expires+60)return 'Проверка завершена. Ответы агентов за '+dt(batch.requested)+' и следующую минуту можно сверить в журнале.';
+ const replies=[],awaited=[],attention=[],unavailable=[],newer=[];
+ for(const id of batch.targets){
+  const d=map.get(id);
+  if(d?.checked_at>batch.expires){newer.push(id);continue}
+  if(d?.checked_at>=batch.requested){
+   replies.push(id);
+   const logs=Object.values(d.system_events||{});
+   if(logs.some(v=>v>0))attention.push(id);
+   if(!logs.length||logs.some(v=>v===null))unavailable.push(id)
+  }else awaited.push(id)
+ }
+ const parts=['Получено ответов · '+replies.length+' из '+batch.targets.length];
+ if(newer.length)parts.push('Уже есть новая проверка · '+newer.join(', '));
+ if(attention.length)parts.push('Есть события Windows · '+attention.join(', '));
+ if(unavailable.length)parts.push('Не все журналы доступны · '+unavailable.join(', '));
+ if(awaited.length)parts.push((snap.now>=batch.expires?'Нет подтверждения · ':'Ожидаем · ')+awaited.join(', '));
+ return parts.join('\n')
+}
 function refreshChecks(){
+ for(const el of document.querySelectorAll('[data-batch]')){
+  const batch=desk.history[Number(el.dataset.batch)]?.batch;
+  if(batch){const txt=batchStatus(batch);if(txt!==el.textContent)el.textContent=txt}
+ }
  for(const el of document.querySelectorAll('[data-check]')){
   const txt=checkStatus(el.dataset.check);if(txt!==el.textContent)el.textContent=txt
  }
@@ -144,6 +169,7 @@ function turnHtml(m,i){
  const d=m.device||m.check;
  return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+ico('brand')+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
  '<div class="bot-text" id="answer-'+i+'">'+answerText(m.text)+'</div>'+opinions+plan+
+ (m.batch?.targets?.length?'<p class="check-status" data-batch="'+i+'">'+e(batchStatus(m.batch))+'</p>':'')+
  (m.check?'<p class="check-status" data-check="'+e(m.check)+'">'+e(checkStatus(m.check))+'</p>':'')+
  (m.reason?'<p class="note">'+e(m.reason)+'</p>':'')+
  '<div class="answer-tools">'+btn('copy',ico('copy')+' Копировать','answer-'+i,'link-button btn-sm')+
@@ -170,7 +196,7 @@ async function sendChat(q){
   const result=await json('/api/assistant',req);
   if(current!==desk||seq!==desk.turn)return;
   desk.thread=result.thread_id||null;desk.history.push({...result,q});desk.history=desk.history.slice(-20);
-  if(result.check)await refresh(false)
+  if(result.check||result.batch)await refresh(false)
  }catch(err){
   if(current===desk&&seq===desk.turn){desk.question=desk.question||q;notify(err.message,true)}
  }finally{
@@ -212,7 +238,7 @@ function handlePortal(a,id,t){
   }
   if(a==='revoke-account'||a==='rotate-account'){
    const rotate=a==='rotate-account';
-   if(!confirm((rotate?'Выдать новый ключ для ':'Отозвать доступ для ')+id+'? Прежний ключ перестанет действовать.'))return;
+   if(!confirm((rotate?'Выдать новый ключ для ':'Отозвать доступ для ')+id+'? Прежний ключ перестанет действовать. История диалогов останется недоступной с новым ключом.'))return;
    const r=await json('/api/accounts/'+encodeURIComponent(id)+'/'+(rotate?'rotate':'revoke'),{});
    if(rotate)showKey(r);else notify('Доступ отозван');
    await loadPane('settings');return

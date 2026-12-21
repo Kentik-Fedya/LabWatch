@@ -183,17 +183,36 @@ class Store:
     self._resolve(c,id,"offline")
     self._log(c,actor,"paused" if paused else "resumed",id,"Изменён режим сбора")
    return {"paused":paused}
+ def _start_check(self,c,d,actor,now):
+  if not self._fresh(d,now):raise Fault(409,"Нужна свежая связь с ПК. Проверьте его питание и сеть.")
+  if not d["agent_version"] or not d["token_hash"]:raise Fault(409,"Для проверки нужен новый Windows-агент.")
+  if d["diagnostic_at"] and now-d["diagnostic_at"]<20:
+   raise Fault(429,"Дождитесь результата. Новый запрос доступен через 20 секунд.")
+  if d["diagnostic_id"] and now-d["diagnostic_at"]<60:
+   raise Fault(429,"Предыдущая проверка ещё идёт.")
+  c.execute("UPDATE devices SET diagnostic_id=?,diagnostic_at=? WHERE id=?",(uuid.uuid4().hex,now,d["id"]))
+  self._log(c,actor,"check_requested",d["id"],"Запрошен внеочередной замер")
  def request_diagnostics(self,id,actor):
   with self.tx() as c:
-   d=self._device(c,id)
-   if not self._fresh(d):raise Fault(409,"Нужна свежая связь с ПК. Проверьте его питание и сеть.")
-   if not d["agent_version"]:raise Fault(409,"Для проверки нужен новый Windows-агент.")
    now=self.clock()
-   if d["diagnostic_at"] and now-d["diagnostic_at"]<20:
-    raise Fault(429,"Дождитесь результата. Новый запрос доступен через 20 секунд.")
-   c.execute("UPDATE devices SET diagnostic_id=?,diagnostic_at=? WHERE id=?",(uuid.uuid4().hex,now,id))
-   self._log(c,actor,"check_requested",id,"Запрошен внеочередной замер")
+   self._start_check(c,self._device(c,id),actor,now)
    return {"ok":True,"expires":now+60}
+ def check_group(self,actor,room=None):
+  # Only existing enrolled Windows agents can receive the built-in check.
+  with self.tx() as c:
+   group=c.execute("SELECT * FROM devices WHERE kind='real' ORDER BY id").fetchall()
+   if room is not None:
+    group=[d for d in group if d["room"].strip().casefold() in (room.casefold(),"кабинет "+room.casefold())]
+   if not group:raise Fault(404,"В этой группе нет зарегистрированных ноутбуков.")
+   if len(group)>200:raise Fault(422,"Уточните кабинет для проверки до 200 ПК.")
+   now=self.clock(); targets=[]; skipped=[]
+   for d in group:
+    try:self._start_check(c,d,actor,now)
+    except Fault as exc:
+     if exc.status not in (409,429):raise
+     skipped.append(d["id"])
+    else:targets.append(d["id"])
+   return {"requested":now,"expires":now+60,"targets":targets,"skipped":skipped}
  def detach(self,id,actor):
   with self.tx() as c:
    d=self._device(c,id)
@@ -437,7 +456,7 @@ class Store:
   j=c.execute("SELECT * FROM jobs WHERE incident_id=? ORDER BY created DESC LIMIT 1",(i["id"],)).fetchone()
   return dict(i)|{"title":KINDS[i["kind"]][0],"diagnosis":KINDS[i["kind"]][1],"room":d["room"],"device_kind":d["kind"],
    "proposed_action":"Пересоздать только собственный служебный кеш LabWatch" if i["kind"]=="cache" else None,
-   "can_approve":i["resolved"] is None and not i["human"] and i["kind"]=="cache" and self._fresh(d) and bool(d["enabled"]) and not self._loan(c,d["id"]) and not self._job(c,d["id"]),
+   "can_approve":i["resolved"] is None and not i["human"] and i["kind"]=="cache" and self._fresh(d) and bool(d["enabled"]) and not self._loan(c,d["id"]) and not self._job(c,d["id"]) and not software.installing(c,d["id"]),
    "job":dict(j) if j else None}
  def snapshot(self):
   with self.tx() as c:

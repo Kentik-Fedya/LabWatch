@@ -44,7 +44,7 @@ def main():
   from labwatch.app import create_app
   import uvicorn
   app=create_app(db_path,None,demo=False,background=False,surface="agent")
-  print("LabWatch 0.6 — HTTPS agent gateway; no admin interface",flush=True)
+  print("LabWatch 0.8 — HTTPS agent gateway; no admin interface",flush=True)
   uvicorn.run(app,host=a.host,port=a.port,ssl_certfile=a.tls_cert,ssl_keyfile=a.tls_key,access_log=False,limit_concurrency=100,timeout_keep_alive=5)
   return
  if staff_command and not a.show_admin_key:
@@ -96,7 +96,7 @@ def main():
  app=create_app(db_path,token,demo,ai_config=ai_config,surface="combined" if demo else "staff")
  scheme="https" if a.tls_cert else "http"
  url=f"{scheme}://127.0.0.1:{a.port}"
- print("\nLabWatch 0.6 — "+("DEMO + local agent test" if demo else "real-device pilot"),flush=True)
+ print("\nLabWatch 0.8 — "+("DEMO + local agent test" if demo else "real-device pilot"),flush=True)
  print("ИИ: "+(ai_config.provider+" / "+ai_config.model+" (только по кнопке)" if ai_config else "отключён"),flush=True)
  print("URL:",url,flush=True)
  if demo:print("Demo admin key:",token,flush=True)

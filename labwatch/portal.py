@@ -11,6 +11,13 @@ def init(c):
         id TEXT PRIMARY KEY, owner TEXT NOT NULL, updated REAL NOT NULL, contents BLOB NOT NULL
       );
       CREATE INDEX IF NOT EXISTS conversations_owner ON conversations(owner,updated DESC);
+      -- Personal history cannot be read with a replacement credential. Keep
+      -- the old encrypted rows out of all account scopes until normal expiry.
+      CREATE TRIGGER IF NOT EXISTS retire_dialogs AFTER UPDATE OF token_hash,active ON staff
+      WHEN OLD.token_hash<>NEW.token_hash OR NEW.active=0
+      BEGIN
+        UPDATE conversations SET owner='retired:'||lower(hex(randomblob(16))) WHERE owner=OLD.id;
+      END;
     """)
 
 def identity(store, token):
@@ -108,7 +115,7 @@ def list_threads(store,settings,owner):
         result.append({"id":row["id"],"updated":row["updated"],"title":title,"device":device})
     return result
 
-def add_turn(store,settings,owner,thread,device,q,reply):
+def add_turn(store,settings,owner,thread,device,q,reply,*,credential):
     if not settings.cipher:return None
     data=thread or {"owner":owner,"id":uuid.uuid4().hex,"device":device,"turns":[],"revision":0}
     original=data["revision"]
@@ -116,6 +123,9 @@ def add_turn(store,settings,owner,thread,device,q,reply):
     data["turns"]=(data["turns"]+[{"q":q,**reply}])[-20:]
     encrypted=settings.cipher.encrypt(json.dumps(data,ensure_ascii=False).encode())
     with store.tx() as c:
+        if not c.execute("SELECT 1 FROM staff WHERE id=? AND token_hash=? AND active=1",
+                         (owner,credential)).fetchone():
+            raise Fault(401,"Личный ключ изменился. Войдите заново.")
         if thread:
             row=c.execute("SELECT * FROM conversations WHERE owner=? AND id=?",(owner,data["id"])).fetchone()
             if not row or _decode(settings,row,owner)["revision"]!=original:

@@ -182,6 +182,44 @@ def main():
                 expect(p.locator("dialog")).to_contain_text("Сохранённых диалогов нет")
                 idle();close()
                 print("PASS local assistant, contextual chat, private history, install preview and cancellation",flush=True)
+                request("/api/agent/QA-02/telemetry",agent2,sample())
+                p.locator("#assistant-device").select_option("")
+                p.locator("#ask-text").fill("Проверь все ПК")
+                p.locator("#ask-text").press("Enter")
+                expect(p.locator("[data-batch]")).to_contain_text("QA-02")
+                check=request("/api/agent/QA-02/control",agent2,{})["diagnostic_id"]
+                request("/api/agent/QA-02/telemetry",agent2,sample(diagnostic_id=check,system_events={"disk":2,"restarts":0,"crashes":None}))
+                expect(p.locator("[data-batch]")).to_contain_text("Есть события Windows · QA-02",timeout=7000)
+                print("PASS grouped read-only check, live replies and partial Windows event counters",flush=True)
+                # Exercise the actual browser controls without calling a paid service.
+                def state_with_models(route):
+                    response=route.fetch()
+                    data=response.json()
+                    data.update(ai_model="deepseek/deepseek-v4-flash",ai_provider="SandBase",operators=["deepseek/deepseek-v3.2","deepseek/deepseek-v4-pro"])
+                    route.fulfill(json=data)
+                sent=[]
+                def mock_reply(route):
+                    sent.append(route.request.post_data_json)
+                    route.fulfill(json={"ai":True,"text":"Совместный ответ", "source":"SandBase / deepseek/deepseek-v4-flash",
+                                       "opinions":[{"model":"deepseek/deepseek-v3.2","text":"Технический разбор","ok":True},
+                                                   {"model":"deepseek/deepseek-v4-pro","text":"Мнение второй модели","ok":True}]})
+                p.route("**/api/state",state_with_models)
+                p.route("**/api/assistant",mock_reply)
+                p.evaluate("() => refresh(true)")
+                p.locator("[data-action=new-chat]").click()
+                p.locator("#reasoning-mode").select_option("all")
+                expect(p.locator("#privacy-tip")).to_contain_text("3 запроса")
+                p.locator("#ask-text").fill("Вопрос для двух консультантов")
+                p.locator("#ask-text").press("Enter")
+                expect(p.locator(".bot-text")).to_contain_text("Совместный ответ")
+                assert len(sent)==1 and sent[0]["external"] and sent[0]["advisers"]=="all"
+                expect(p.locator("details.opinion")).to_have_count(2)
+                p.locator("details.opinion summary").last.click()
+                expect(p.locator("details.opinion div").last).to_be_visible()
+                p.unroute("**/api/assistant",mock_reply)
+                p.unroute("**/api/state",state_with_models)
+                p.evaluate("() => refresh(true)")
+                print("PASS one main reply, two expandable opinions and request count with simulated API",flush=True)
                 expect(p.locator("#nav [data-page=team]")).to_have_count(0)
                 navigate("Настройки")
                 for color in ("green","blue","pink"):

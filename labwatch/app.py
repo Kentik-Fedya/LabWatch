@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, ConfigDict
-from .store import Store, Fault
+from .store import Store, Fault, digest
 from . import portal,software
 from .assistant import ModelSettings
 from .panel import routes,installer_available
@@ -156,9 +156,9 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   identity=portal.identity(store,token)
   if not identity:raise HTTPException(401,"Нужен действующий ключ доступа")
   return identity
- def staff(identity:Annotated[dict,Depends(account)]):
+ def staff(identity:Annotated[dict,Depends(account)],authorization:Annotated[str|None,Header()]=None):
   if identity["role"]!="curator":raise HTTPException(403,"Этот раздел доступен куратору")
-  return identity
+  return identity|{"credential":digest(bearer(authorization))}
  def actor(identity):return identity["role"]+":"+identity["id"]
  def agent_token(authorization:Annotated[str|None,Header()]=None):return bearer(authorization)
  routes(app,store,staff,account,actor,settings,surface)

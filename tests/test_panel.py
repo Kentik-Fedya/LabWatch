@@ -189,6 +189,31 @@ class Panel(unittest.TestCase):
   self.agent=auth(self.post("enroll",{"code":code},{}).json()["token"]);self.sample()
   self.assertEqual(self.post("software/"+plan["id"]+"/confirm",{},self.cur).status_code,409)
   self.assertFalse(self.post("agent/QA-01/apps",{},self.agent).json()["items"])
+ def test_replacement_key_does_not_inherit_dialogs(self):
+  r=self.post("assistant",{"text":"local", "remember":True},self.cur)
+  thread=r.json()["thread_id"]
+  new=auth(self.post("accounts/alice/rotate").json()["key"])
+  self.assertEqual(self.c.get("/api/dialogs",headers=self.cur).status_code,401)
+  self.assertFalse(self.c.get("/api/dialogs",headers=new).json()["dialogs"])
+  self.assertEqual(self.c.get("/api/dialogs/"+thread,headers=new).status_code,404)
+  self.assertEqual(self.post("assistant",{"text":"fresh","remember":True},new).status_code,200)
+  self.assertNotIn("credential",str(self.c.get("/api/state",headers=new).json()))
+ def test_group_diagnostics(self):
+  self.enroll();self.sample()
+  self.post("devices",{"id":"QA-02","label":"Другой","room":"Другой","pair":True})
+  q={"text":"Проверь все ПК","external":True}
+  with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
+   self.assertEqual(self.post("assistant",q,self.pupil).status_code,403)
+   self.assertEqual(self.post("assistant",q|{"device_id":"QA-01"},self.cur).status_code,409)
+   self.assertEqual(self.post("assistant",{"text":"Проверь кабинет Другой"},self.cur).json()["batch"]["skipped"],["QA-02"])
+   batch=self.post("assistant",q,self.cur).json()["batch"]
+   self.assertEqual(batch["targets"],["QA-01"])
+   self.assertEqual(batch["skipped"],["QA-02"])
+   self.assertEqual(self.post("assistant",q,self.cur).json()["batch"]["targets"],[])
+   ack=self.sample().json()["diagnostic_id"]
+   self.sample(diagnostic_id=ack,system_events={"disk":0,"crashes":0,"restarts":1})
+   self.assertGreaterEqual(self.state()["devices"][0]["checked_at"],batch["requested"])
+   conn.assert_not_called()
  def test_diagnostics_through_chat(self):
   self.enroll();self.sample()
   r=self.post("assistant",{"text":"Проверь QA-01","external":True},self.cur).json()

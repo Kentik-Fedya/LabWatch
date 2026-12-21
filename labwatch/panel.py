@@ -118,7 +118,16 @@ def routes(app,store,staff,account,actor,settings,surface):
         answers=[t["text"] for t in previous]
         command=re.fullmatch(r"(?i)(проверь|проверить|покажи ошибки|статус|/check|/status)(?:\s+([a-z0-9][a-z0-9_-]{0,31}))?\s*[.!?]?",q)
         plan=software.preview(store,owner,q,b.device_id)
-        if command:
+        group=re.fullmatch(r"(?i)(?:проверь|проверить|/check)\s+(?:все(?:\s+(?:пк|ноутбуки|компьютеры|устройства))?|кабинет\s+([\w .-]{1,80}?))\s*[.!?]?",q)
+        if group:
+            if b.device_id:
+                raise Fault(409,"Для групповой проверки выберите «Все ПК» над сообщениями.")
+            batch=store.check_group(actor(user),group.group(1))
+            report=[f"Проверка запрошена для {len(batch['targets'])} ПК." if batch["targets"] else "Сейчас нет доступных ПК для новой проверки."]
+            if batch["skipped"]:
+                report.append("Пропущены · "+", ".join(batch["skipped"])+". Нет свежей связи, агент на паузе или недавно уже запрашивали проверку.")
+            reply={"text":"\n".join(report),"source":"Групповая проверка","ai":False,"batch":batch}
+        elif command:
             target=(command.group(2) or b.device_id or "").upper()
             if not target:raise Fault(422,"Укажите ID или выберите устройство над сообщениями.")
             if b.device_id and b.device_id!=target:
@@ -137,7 +146,7 @@ def routes(app,store,staff,account,actor,settings,surface):
         else:
             reply=assistant_reply(settings.advisor,store.snapshot(),b.device_id,q,b.external,history,chosen,answers)
         if b.remember or thread:
-            reply["thread_id"]=portal.add_turn(store,settings,owner,thread,b.device_id,q,reply)
+            reply["thread_id"]=portal.add_turn(store,settings,owner,thread,b.device_id,q,reply,credential=user["credential"])
         return reply
 
     @app.get("/api/dialogs")
