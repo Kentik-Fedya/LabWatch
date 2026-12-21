@@ -19,11 +19,15 @@ class RailwayTests(unittest.TestCase):
     def test_isolation_and_persistence(self):
         with TestClient(build(self.env)) as client:
             self.assertEqual(client.get("/health").status_code, 200)
+            self.assertIn("form-action 'none'", client.get("/").headers["content-security-policy"])
             self.assertEqual(client.get("/api/state").status_code, 401)
             self.assertEqual(client.get("/api/state", headers=self.headers()).json()["demo"], False)
             res = client.post("/api/devices", headers=self.headers(), json={"id":"TEST01","room":"QA","label":"Test"})
             self.assertEqual(res.status_code, 200)
             token = res.json()["token"]
+            self.assertEqual(client.get("/api/state", headers=self.headers()).status_code, 200)
+            self.assertEqual(client.post("/api/devices", headers=self.headers(), json={"id":"TEST01","room":"QA","label":"Test"}).status_code, 409)
+            self.assertEqual(client.get("/api/state", headers=self.headers()).status_code, 200)
             self.assertEqual(client.get("/api/state", headers=self.headers(token)).status_code, 401)
             self.assertEqual(client.post("/api/devices", headers=self.headers(token), json={"id":"TEST02","room":"QA","label":"Test"}).status_code, 401)
             self.assertEqual(client.post("/api/agent/TEST01/power", headers=self.headers(),json={"event_id":"test00001","kind":"suspending"}).status_code, 401)
