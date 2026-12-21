@@ -49,7 +49,7 @@ def build(env=os.environ):
         print("SandBase configuration invalid; local diagnostics remain available.",flush=True)
         cfg = None
     configure_admin(db, env)
-    return create_app(db, None, demo=False, surface="cloud", ai_config=cfg)
+    return create_app(db, None, demo=False, surface="cloud", ai_config=cfg,settings_master=env["LABWATCH_ADMIN_KEY"])
 
 def main():
     import uvicorn
@@ -64,6 +64,10 @@ def main():
             os.setgid(10001)
             os.setuid(10001)
         app = build()
+        if os.environ.get("LABWATCH_AI_PROBE"):
+            import threading
+            threading.Thread(target=app.state.models.startup_check,
+                             args=(os.environ["LABWATCH_AI_PROBE"],),daemon=True).start()
         port = int(os.environ.get("PORT", "8080"))
         if not 1 <= port <= 65535:
             raise ValueError("Invalid PORT")

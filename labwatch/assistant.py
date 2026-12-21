@@ -1,0 +1,198 @@
+"""Approved providers, encrypted dashboard settings and scoped diagnostics."""
+import base64
+import json
+import re
+import threading
+import time
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from .ai import AIConfig, Advisor, PRESETS
+from .store import Fault
+
+PROVIDERS = {p[0]: p[1:] for p in PRESETS if p[1]}
+# A secret must not enter team history or be forwarded as a user question.
+SECRET = re.compile(r"(?i)(?:\b(?:sk-|gsk_|LW-|AIza)[a-z0-9._-]{8,}|[a-z0-9_-]{40,}|bearer\s+\S+|(?:api_key|token|password)\s*[:=]\s*\S+)")
+
+def clean_message(text):
+    text = text.strip()
+    if not text:
+        raise Fault(422, "Введите сообщение")
+    if SECRET.search(text):
+        raise Fault(422, "Похоже на ключ доступа. Уберите его из сообщения.")
+    return text
+
+def public_models():
+    return [{"name":name,"suggested":value[-1]} for name,value in PROVIDERS.items()]
+
+def from_preset(name,model,key):
+    if name not in PROVIDERS:
+        raise Fault(422,"Выберите провайдера из списка")
+    base,protocol,field,default=PROVIDERS[name]
+    try:
+        return AIConfig(name,base,model.strip() or default,key.strip(),protocol,field)
+    except ValueError:
+        raise Fault(422,"Проверьте ключ и ID модели. Используйте ID из каталога провайдера.") from None
+
+class ModelSettings:
+    """One cloud process. Never return credentials or write unverified settings."""
+    def __init__(self,store,default,master=None):
+        self.store=store
+        self.default=default
+        self.advisor=Advisor(default)
+        self.guard=threading.Lock()
+        self.cipher=None
+        self.origin="env" if default else "off"
+        self.last_check=None
+        self.last_attempt=float("-inf")
+        if not master:
+            return
+        derived=HKDF(algorithm=hashes.SHA256(),length=32,salt=None,
+                     info=b"LabWatch model settings v1").derive(master.encode())
+        self.cipher=Fernet(base64.urlsafe_b64encode(derived))
+        with store.tx() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS model_settings (id INTEGER PRIMARY KEY CHECK(id=1), value BLOB NOT NULL)")
+            row=c.execute("SELECT value FROM model_settings WHERE id=1").fetchone()
+        if row:
+            try:
+                payload=json.loads(self.cipher.decrypt(bytes(row[0])))
+                # Endpoints are not stored or supplied by the browser.
+                saved=from_preset(**payload) if payload else None
+                self.advisor=Advisor(saved)
+                self.origin="panel" if saved else "off"
+            except (InvalidToken,ValueError,TypeError,Fault):
+                self.origin="locked"
+                self.advisor=Advisor()
+
+    @property
+    def public(self):
+        return self.advisor.public | {"ai_origin":self.origin,"ai_checked_at":self.last_check,
+                                     "ai_editable":self.cipher is not None}
+
+    def startup_check(self,marker):
+        """One explicit, durable check per operator-selected marker. Never log response text."""
+        if not marker or self.origin!="env" or not self.cipher: return
+        with self.store.tx() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS api_check (id INTEGER PRIMARY KEY, marker TEXT, checked REAL, ok INTEGER)")
+            row=c.execute("SELECT marker,checked,ok FROM api_check WHERE id=1").fetchone()
+            if row and row["marker"]==marker:
+                self.last_check=row["checked"] if row["ok"] else None
+                return
+            c.execute("INSERT OR REPLACE INTO api_check VALUES (1,?,?,0)",(marker,self.store.clock()))
+        result=self.advisor.probe(self.advisor.config)
+        stamp=self.store.clock()
+        with self.store.tx() as c:
+            c.execute("UPDATE api_check SET checked=?,ok=? WHERE id=1 AND marker=?",(stamp,int(result["ai"]),marker))
+        if result["ai"]: self.last_check=stamp
+        print("LabWatch AI check:", "OK" if result["ai"] else result["reason"],flush=True)
+
+    def _save(self,cfg,actor):
+        if not self.cipher:
+            raise Fault(403,"Настройки доступны в облачной панели администратора")
+        value={"name":cfg.provider,"model":cfg.model,"key":cfg.api_key} if cfg else {}
+        body=self.cipher.encrypt(json.dumps(value).encode())
+        with self.store.tx() as c:
+            c.execute("INSERT OR REPLACE INTO model_settings(id,value) VALUES(1,?)",(body,))
+            self.store._log(c,actor,"model_changed",None,cfg.provider if cfg else "Отключено")
+
+    def change(self,actor,cfg=None,*,disable=False):
+        if not self.guard.acquire(blocking=False):
+            raise Fault(409,"Проверка уже идёт")
+        try:
+            if disable:
+                self._save(None,actor)
+                self.advisor=Advisor()
+                self.origin="off"
+                self.last_check=None
+                return {"ok":True,"message":"ИИ отключён. Сохранённый в кабинете ключ удалён."}
+            candidate=cfg or self.advisor.config
+            if not candidate:
+                raise Fault(409,"Сначала добавьте ключ и модель")
+            if cfg and not self.cipher:
+                raise Fault(403,"Измените настройки на сервере")
+            if time.monotonic()-self.last_attempt<5:
+                raise Fault(429,"Повторите проверку через 5 секунд")
+            self.last_attempt=time.monotonic()
+            result=self.advisor.probe(candidate)
+            if not result["ai"]:
+                raise Fault(502,result["reason"])
+            if cfg:
+                self._save(cfg,actor)
+                self.advisor.config=cfg
+                self.origin="panel"
+            self.last_check=time.time()
+            return {"ok":True,"provider":candidate.provider,"model":candidate.model,
+                    "message":"Модель ответила. Настройки сохранены." if cfg else "Модель ответила на проверочный запрос."}
+        finally:
+            self.guard.release()
+
+def assistant_reply(advisor, snap, device_id, question, external, history):
+    question=clean_message(question)
+    counts=snap["counts"]
+    context={"summary":counts}
+    local=[]
+    current=[]
+    if device_id:
+        device=next((x for x in snap["devices"] if x["id"]==device_id),None)
+        if not device:
+            raise Fault(404,"Устройство не найдено")
+        current=[x for x in snap["incidents"] if x["device_id"]==device_id and x["resolved"] is None]
+        context["device"]={k:device[k] for k in ("state","issued","fresh","cpu","ram","disk","battery","charging","cache_ok","enabled")}
+        context["issues"]=[x["kind"] for x in current]
+        if device["fresh"]:
+            summary=" · ".join(f"{label} {device[k]:.0f}%" for k,label in
+              (("cpu","CPU"),("ram","RAM"),("disk","Диск"),("battery","Заряд")) if device[k] is not None)
+            local.append(f"{device_id} · {summary}")
+            if device["charging"] is not None:
+                local.append("Питание подключено." if device["charging"] else "Работает от батареи.")
+        else:
+            local.append(f"{device_id} · Свежего замера нет.")
+        if device.get("system_events"):
+            ev=device["system_events"]
+            fmt=lambda v: "нет доступа" if v is None else str(v)+("+" if v==30 else "")
+            local.append(f'Windows за 24 часа к последней проверке: сбои питания — {fmt(ev["restarts"])}, ошибки диска — {fmt(ev["disk"])}, сбои приложений — {fmt(ev["crashes"])}.')
+            context["events_at_last_check"]=ev
+        if device["issued"]:
+            local.append("Ноутбук уже выдан. Возврат доступен даже без связи.")
+        if device["state"]=="unknown":
+            local.append("Ждём первый замер. В карточке ПК создайте код подключения, запустите LabWatch.exe install и вставьте код.")
+        elif device["state"] in ("sleep_expected","waking"):
+            local.append("Последнее событие питания — сон или пробуждение. Дождитесь актуального замера.")
+        elif device["state"]=="ready":
+            local.append("По доступным показателям ноутбук готов к выдаче.")
+        for inc in current:
+            info=Advisor().explain(inc["kind"],inc["diagnosis"],{})
+            local.append(info["text"].split("\n\nВнешний ИИ")[0])
+    else:
+        local.append(f'Готовы {counts["ready"]} из {counts["total"]}. Выдано {counts["issued"]}. Открытых инцидентов {counts["incidents"]}.')
+        if not counts["total"]:
+            local.append("Нажмите «Добавить устройство», укажите ID и кабинет. Код из окна подключения понадобится установщику.")
+        else:
+            choices=[d["id"] for d in snap["devices"] if d["state"]=="ready"]
+            if choices: local.append("Можно выдать — "+", ".join(choices[:12])+".")
+            current=[i for i in snap["incidents"] if i["resolved"] is None]
+            context["issues"]=[i["kind"] for i in current[:20]]
+            local.extend(i["device_id"]+" — "+i["title"]+"." for i in current[:5])
+    if re.search(r"выда|верну|возвра|взят",question.lower()):
+        local.append("Откройте «Выдача», выберите ноутбук и введите код ученика. Для возврата нажмите «Вернуть» в списке активных выдач.")
+    if "готов" in question.lower():
+        local.append("В разделе «Готовность» выберите кабинет, количество и минимальный заряд.")
+    brief={"text":"\n".join(local),"ai":False,"source":"Сводка LabWatch",
+           "incidents":[i["id"] for i in current[:5]]}
+    if not external: return brief
+    if not advisor.config:
+        return brief | {"reason":"Внешняя модель не подключена."}
+    # Never send staff history, borrower identifiers, room names, labels or logs.
+    # Limit context to this thread and mask known identifiers in typed text.
+    known={d["id"] for d in snap["devices"]}|{l["borrower"] for l in snap["loans"]}
+    def masked(t):
+        result=clean_message(t)
+        for code in sorted(known,key=len,reverse=True):
+            result=re.sub(r"(?<![\w-])"+re.escape(code)+r"(?![\w-])","[код]",result,flags=re.I)
+        return result
+    context["question"]=masked(question)
+    context["recent_questions"]=[masked(x) for x in history[-3:]]
+    response=advisor.chat(context)
+    if response["ai"]:
+        return brief | response
+    return brief | {"reason":response["reason"]}

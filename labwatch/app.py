@@ -7,7 +7,9 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 from .store import Store, Fault
-from .ai import Advisor
+from .assistant import ModelSettings
+from .panel import routes,SETUP
+from fastapi.exceptions import RequestValidationError
 from . import __version__
 
 class BoundedBody:
@@ -44,10 +46,19 @@ SampleID=Annotated[str,Field(min_length=8,max_length=64,pattern=r"^[A-Za-z0-9_-]
 Pct=Annotated[float,Field(ge=0,le=100,allow_inf_nan=False)]
 class Body(BaseModel):model_config=ConfigDict(extra="forbid")
 class Registration(Body):
+ pair:bool=Field(default=False,strict=True)
+ allow_repair:bool=Field(default=False,strict=True)
  id:DeviceID
  label:str=Field(min_length=1,max_length=60)
  room:str=Field(min_length=1,max_length=80)
+class SystemEvents(Body):
+ restarts:int|None=Field(default=None,ge=0,le=30,strict=True)
+ disk:int|None=Field(default=None,ge=0,le=30,strict=True)
+ crashes:int|None=Field(default=None,ge=0,le=30,strict=True)
 class Telemetry(Body):
+ agent_version:Annotated[str,Field(pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")]|None=None
+ system_events:SystemEvents|None=None
+ diagnostic_id:SampleID|None=None
  sample_id:SampleID
  measured_at:Annotated[float,Field(ge=0,allow_inf_nan=False)]|None=None
  cpu:Pct
@@ -76,10 +87,10 @@ class Readiness(Body):
 class Sim(Body):
  device_id:DeviceID
  mode:Literal["normal","offline","load","cache","low_battery","low_disk","sleep","wake"]
-def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_config=None,surface="combined"):
+def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_config=None,surface="combined",settings_master=None):
  if surface not in ("combined","staff","agent","cloud") or (surface=="agent" and (demo or ai_config is not None)) or (surface=="cloud" and (demo or admin_token is not None)):raise ValueError("Invalid server surface")
- advisor=Advisor(ai_config)
  store=Store(db_path,clock=clock) if clock else Store(db_path)
+ settings=ModelSettings(store,ai_config,settings_master)
  if demo:store.seed_demo()
  @asynccontextmanager
  async def lifespan(app):
@@ -103,16 +114,20 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  app=FastAPI(title="LabWatch",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
  app.add_middleware(BoundedBody)
  app.state.store=store
- app.state.advisor=advisor
+ app.state.models=settings
+ @app.exception_handler(RequestValidationError)
+ async def validation(request,exc):
+  # Pydantic error details may echo sensitive inputs.
+  return JSONResponse({"detail":"Проверьте поля формы, формат ID и длину значений."},status_code=422)
  @app.exception_handler(Fault)
  async def fault(request,exc):return JSONResponse({"detail":exc.detail},status_code=exc.status)
  @app.middleware("http")
  async def protection(request,call_next):
   # Separate network roles. The agent gateway serves no staff panel or secrets.
   path=request.url.path
-  if surface=="agent" and not (request.method=="POST" and re.fullmatch(r"/api/agent/[A-Z0-9][A-Z0-9_-]{0,31}/(telemetry|result|power)",path)):
+  if surface=="agent" and not (request.method=="POST" and (path=="/api/enroll" or re.fullmatch(r"/api/agent/[A-Z0-9][A-Z0-9_-]{0,31}/(telemetry|result|power|control)",path))):
    return JSONResponse({"detail":"Маршрут недоступен"},status_code=404)
-  if surface=="staff" and path.startswith("/api/agent/"):
+  if surface=="staff" and (path.startswith("/api/agent/") or path=="/api/enroll"):
    return JSONResponse({"detail":"Используйте шлюз агентов"},status_code=404)
   raw=request.headers.get("content-length")
   if raw:
@@ -141,19 +156,23 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   return identity
  def actor(identity):return identity["role"]+":"+identity["id"]
  def agent_token(authorization:Annotated[str|None,Header()]=None):return bearer(authorization)
+ routes(app,store,staff,admin,actor,settings,surface)
  @app.get("/")
  def index():return FileResponse(WEB/"index.html")
  @app.get("/health")
  def health():return {"ok":True,"version":__version__}
  @app.get("/api/state")
- def state(identity:Annotated[dict,Depends(staff)]):return store.snapshot()|{"demo":demo,"version":__version__,"staff":identity}|app.state.advisor.public
+ def state(identity:Annotated[dict,Depends(staff)]):return store.snapshot()|{"demo":demo,"version":__version__,"staff":identity,"installer":surface=="cloud" and SETUP.is_file()}|settings.public
  @app.post("/api/devices")
  def register(b:Registration,identity:Annotated[dict,Depends(admin)]):
   label=b.label.strip();room=b.room.strip()
   if not label or not room:raise HTTPException(422,"Название и кабинет не могут быть пустыми")
+  if b.pair:return store.begin_pair(b.id,actor(identity),b.allow_repair,new=(label,room))
   return {"id":b.id,"token":store.register(b.id,label,room,actor(identity))}
  @app.post("/api/devices/{id}/rotate-token")
  def rotate_token(id:DeviceID,identity:Annotated[dict,Depends(admin)]):return {"id":id,"token":store.rotate_device(id,actor(identity))}
+ @app.post("/api/agent/{id}/control")
+ def control(id:DeviceID,b:Body,token:str=Depends(agent_token)):return store.policy(id,token)
  @app.post("/api/agent/{id}/telemetry")
  def telemetry(id:DeviceID,b:Telemetry,token:str=Depends(agent_token)):return store.ingest(id,token,b.model_dump())
  @app.post("/api/agent/{id}/power")
@@ -180,7 +199,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   if not inc:raise HTTPException(404,"Инцидент не найден")
   dev=next(x for x in snap["devices"] if x["id"]==inc["device_id"])
   metrics={k:dev[k] for k in ("cpu","ram","disk","battery","charging","cache_ok","fresh")}
-  return app.state.advisor.explain(inc["kind"],inc["diagnosis"],metrics)
+  return settings.advisor.explain(inc["kind"],inc["diagnosis"],metrics)
  @app.post("/api/sim")
  def sim(b:Sim,identity:Annotated[dict,Depends(admin)]):
   if not demo:raise HTTPException(403,"Тестовый стенд отключён")

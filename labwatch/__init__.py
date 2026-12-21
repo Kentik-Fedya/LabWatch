@@ -1,2 +1,2 @@
-"""LabWatch 0.6.1 — school equipment monitoring."""
-__version__="0.6.1"
+"""LabWatch — school equipment monitoring."""
+__version__="0.7.0"

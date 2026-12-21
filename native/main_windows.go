@@ -1,0 +1,115 @@
+// Visible Windows service, installed and removed only by a local administrator.
+package main
+import(
+ "context"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "os"
+ "path/filepath"
+ "strings"
+ "time"
+ "unsafe"
+ "golang.org/x/sys/windows"
+ "golang.org/x/sys/windows/svc"
+ "golang.org/x/sys/windows/svc/mgr"
+)
+const name="LabWatchHealth"
+func protectedDir(path string,writable bool)error{
+ rights:="GRGX";if writable{rights="0x1301bf"}
+ sd,err:=windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;"+rights+";;;LS)")
+ if err!=nil{return err}
+ var attrs windows.SecurityAttributes
+ attrs.Length=uint32(unsafe.Sizeof(attrs)); attrs.SecurityDescriptor=sd
+ p,err:=windows.UTF16PtrFromString(path);if err!=nil{return err}
+ return windows.CreateDirectory(p,&attrs)
+}
+func plainDir(p string)bool{
+ path,err:=windows.UTF16PtrFromString(p);if err!=nil{return false}
+ attrs,err:=windows.GetFileAttributes(path)
+ return err==nil&&attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT==0&&attrs&windows.FILE_ATTRIBUTE_DIRECTORY!=0
+}
+// Remove only known LabWatch files. Leave unexpected entries for IT review.
+func cleanup(root string)error{
+ if !plainDir(root){return errors.New("Проверьте папку LabWatch с администратором.")}
+ cache:=filepath.Join(root,"cache")
+ if plainDir(cache){
+  for _,p:=range []string{"accepted.txt","health.txt"}{os.Remove(filepath.Join(cache,p))}
+  os.Remove(cache)
+ }
+ for _,p:=range []string{"device.json","LabWatch.exe"}{os.Remove(filepath.Join(root,p))}
+ return os.Remove(root)
+}
+func install(m *mgr.Mgr,root string)error{
+ if _,err:=os.Lstat(root);!os.IsNotExist(err){return errors.New("Папка LabWatch уже существует. Проверьте status. Для повторной установки сначала выполните remove.")}
+ if _,err:=os.Lstat(filepath.Join(filepath.Dir(root),"LabWatchAgent","agent-config.json"));!os.IsNotExist(err){return errors.New("Обнаружен агент v0.6. Сначала удалите старую задачу штатным установщиком.")}
+ src,err:=os.Executable();if err!=nil{return err}
+ file,err:=os.ReadFile(src);if err!=nil{return err}
+ exe,code,err:=splitInstaller(file);if err!=nil{return err}
+ if err=protectedDir(root,false);err!=nil{return err}
+ ok:=false
+ defer func(){if !ok{cleanup(root)}}()
+ cache:=filepath.Join(root,"cache")
+ if err=protectedDir(cache,true);err!=nil{return err}
+ if !rebuild(cache){return errors.New("Не удалось создать кеш агента.")}
+ target:=filepath.Join(root,"LabWatch.exe")
+ if err=os.WriteFile(target,exe,0700);err!=nil{return err}
+ fmt.Println("Подключение к",server)
+ var c Config
+ if err=send(context.Background(),server+"/api/enroll",map[string]string{"code":code},"",&c);err!=nil{return err}
+ if !c.valid(){return errors.New("Неверный ответ сервера.")}
+ raw,err:=json.Marshal(c);if err!=nil{return err}
+ if err=os.WriteFile(filepath.Join(root,"device.json"),raw,0600);err!=nil{return err}
+ s,err:=m.CreateService(name,target,mgr.Config{DisplayName:"LabWatch — диагностика ПК",StartType:mgr.StartAutomatic,
+  ServiceStartName:"NT AUTHORITY\\LocalService",Description:"Показатели оборудования и счётчики ошибок Windows. Управляется школьным IT."})
+ if err!=nil{return err}
+ defer s.Close()
+ if err=s.Start();err!=nil{s.Delete();return err}
+ ok=true
+ fmt.Println("Агент установлен для",c.Device,"· ожидаю первый замер")
+ for n:=0;n<40;n++{
+  if _,err=os.Stat(filepath.Join(cache,"accepted.txt"));err==nil{fmt.Println("Сервер подтвердил замер. Откройте «Устройства» в LabWatch.");return nil}
+  time.Sleep(500*time.Millisecond)
+ }
+ return errors.New("Служба установлена, но замер ещё не подтверждён. Проверьте сеть и status. Повторно устанавливать не нужно.")
+}
+func run()error{
+ base,err:=windows.KnownFolderPath(windows.FOLDERID_ProgramFiles,0);if err!=nil{return err}
+ root:=filepath.Join(base,name)
+ service,err:=svc.IsWindowsService();if err!=nil{return err}
+ if service{return svc.Run(name,monitor{root})}
+ if len(os.Args)!=2{return errors.New("В PowerShell от имени администратора: .\\LabWatch.exe install | status | remove")}
+ if !windows.GetCurrentProcessToken().IsElevated(){return errors.New("Откройте PowerShell от имени администратора Windows.")}
+ m,err:=mgr.Connect();if err!=nil{return err};defer m.Disconnect()
+ if os.Args[1]=="install"{return install(m,root)}
+ if os.Args[1]!="status"&&os.Args[1]!="remove"{return errors.New("Допустимы install, status и remove.")}
+ s,err:=m.OpenService(name);if err!=nil{return err};defer s.Close()
+ config,err:=s.Config();if err!=nil{return err}
+ if !strings.EqualFold(strings.Trim(config.BinaryPathName,"\""),filepath.Join(root,"LabWatch.exe"))||!plainDir(root){
+  return errors.New("Путь службы не совпадает. Обратитесь к IT.")
+ }
+ st,err:=s.Query();if err!=nil{return err}
+ if os.Args[1]=="status"{
+  fmt.Println("LabWatch, служба запущена:",st.State==svc.Running)
+  if plainDir(filepath.Join(root,"cache")){
+   if f,e:=os.Stat(filepath.Join(root,"cache","accepted.txt"));e==nil{fmt.Println("Последний подтверждённый замер:",f.ModTime());return nil}
+  }
+  fmt.Println("Подтверждённых замеров пока нет.")
+  return nil
+ }
+ if st.State!=svc.Stopped{
+  if _,err=s.Control(svc.Stop);err!=nil{return err}
+  for i:=0;i<60;i++{
+   st,err=s.Query();if err!=nil{return err}
+   if st.State==svc.Stopped{break}
+   time.Sleep(250*time.Millisecond)
+  }
+  if st.State!=svc.Stopped{return errors.New("Служба не остановилась. Проверьте status.")}
+ }
+ if err=s.Delete();err!=nil{return err}
+ time.Sleep(500*time.Millisecond)
+ if err=cleanup(root);err!=nil{return err}
+ fmt.Println("Служба и локальный доступ удалены. Отзовите доступ в карточке ПК.")
+ return nil
+}
+func main(){if err:=run();err!=nil{fmt.Fprintln(os.Stderr,err);os.Exit(1)}}

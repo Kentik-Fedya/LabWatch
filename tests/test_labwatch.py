@@ -137,7 +137,7 @@ class API(unittest.TestCase):
  def test_23_model_request_privacy(self):
   i=self.inc("LAP-05","cache")
   cfg=AIConfig("Test","https://api.example.test/v1","test-model","fake-key-123456")
-  self.app.state.advisor=Advisor(cfg)
+  self.app.state.models.advisor=Advisor(cfg)
   with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
    self.assertEqual(self.state()["ai_model"],"test-model")
    self.assertNotIn(cfg.api_key,str(self.state()))
