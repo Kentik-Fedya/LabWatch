@@ -169,6 +169,13 @@ try {
         Stop-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
         Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false -ErrorAction SilentlyContinue
     }
-    if ($created -and (Test-Path -LiteralPath $config)) { Remove-Item -LiteralPath $config -Force -ErrorAction SilentlyContinue }
-    throw 'Installation failed. No active task should remain; IT must inspect the protected installation folder and task status. No secrets printed.'
+    if ($created -and -not (Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue)) {
+        # Only remove files we just created in our fixed protected directory, never recurse.
+        foreach ($file in @($config,(Join-Path $root 'agent.py'),(Join-Path $root 'server-ca.pem'),(Join-Path $cache 'agent-cache.json'))) {
+            if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+        }
+        try { [IO.Directory]::Delete($cache,$false) } catch {}
+        try { [IO.Directory]::Delete($root,$false) } catch {}
+    }
+    throw 'Installation failed. Check administrator rights, Python path, task status and school PowerShell policy. Partial files are cleaned if safe; IT must inspect any remainder. No secrets printed.'
 }

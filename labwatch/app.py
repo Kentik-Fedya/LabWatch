@@ -65,6 +65,7 @@ class Result(Body):
  success:bool
  detail:str=Field(max_length=300)
 class Checkout(Body):
+ manual_confirmed: Annotated[bool,Field(strict=True)] = False
  device_id:DeviceID
  borrower:Annotated[str,Field(min_length=1,max_length=32,pattern=r"^[A-Za-z0-9_-]+$")]
 class Return(Body):device_id:DeviceID
@@ -162,7 +163,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   store.result(id,token,b.job_id,b.success,b.detail);return {"ok":True}
  @app.post("/api/checkout")
  def checkout(b:Checkout,identity:Annotated[dict,Depends(staff)]):
-  store.checkout(b.device_id,b.borrower,actor(identity));return {"ok":True}
+  store.checkout(b.device_id,b.borrower,actor(identity),manual_confirmed=b.manual_confirmed);return {"ok":True}
  @app.post("/api/return")
  def ret(b:Return,identity:Annotated[dict,Depends(staff)]):
   store.return_device(b.device_id,actor(identity));return {"ok":True}
@@ -178,7 +179,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   snap=store.snapshot();inc=next((x for x in snap["incidents"] if x["id"]==id),None)
   if not inc:raise HTTPException(404,"Инцидент не найден")
   dev=next(x for x in snap["devices"] if x["id"]==inc["device_id"])
-  metrics={k:dev[k] for k in ("cpu","ram","disk","battery","cache_ok","fresh")}
+  metrics={k:dev[k] for k in ("cpu","ram","disk","battery","charging","cache_ok","fresh")}
   return app.state.advisor.explain(inc["kind"],inc["diagnosis"],metrics)
  @app.post("/api/sim")
  def sim(b:Sim,identity:Annotated[dict,Depends(admin)]):

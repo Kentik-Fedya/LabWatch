@@ -11,7 +11,9 @@ KINDS={
  "offline":("Нет связи","Сервер не получил свежую телеметрию. Причина неизвестна: сон, выключение, сеть или агент."),
  "cpu":("Устойчивая нагрузка CPU","Три последовательных измерения CPU не ниже 90%. Это нагрузка, а не доказанная поломка."),
  "cache":("Ошибка кеша агента","Самопроверка выявила ошибку собственного служебного кеша LabWatch."),
- "disk":("Мало места на диске","Занято не менее 95% диска. Необходимо проверить причину; файлы пользователя автоматически не удаляются.")
+ "disk":("Мало места на диске","Занято не менее 95% диска. Необходимо проверить причину; файлы пользователя автоматически не удаляются."),
+ "ram":("Высокая загрузка памяти","Занято не менее 95% оперативной памяти. Куратору следует проверить нагрузку; агент не завершает процессы."),
+ "battery":("Низкий заряд","Заряд ниже базового порога 30%. Подключите устройство к питанию и дождитесь достаточного заряда.")
 }
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 class Fault(Exception):
@@ -219,6 +221,11 @@ class Store:
   if low>=2:self._resolve(c,id,"cpu")
   if s["disk"]>=95:self._open(c,id,"disk")
   elif s["disk"]<90:self._resolve(c,id,"disk")
+  if s["ram"]>=95:self._open(c,id,"ram")
+  else:self._resolve(c,id,"ram")
+  if s.get("battery") is not None:
+   if s["battery"]<30:self._open(c,id,"battery")
+   else:self._resolve(c,id,"battery")
   if not s["cache_ok"]:self._open(c,id,"cache")
   else:self._resolve(c,id,"cache")
   return {"duplicate":False,"job":self._claim(c,id) if claim else None}
@@ -262,34 +269,47 @@ class Store:
    c.execute("UPDATE jobs SET status='cancelled',updated=?,detail='Передано человеку' WHERE incident_id=? AND status='queued'",(self.clock(),inc_id))
    c.execute("UPDATE incidents SET human=1,note='Передано ответственному специалисту' WHERE id=?",(inc_id,))
    self._log(c,actor,"escalated",i["device_id"],KINDS[i["kind"]][0])
- def checkout(self,id,borrower,actor="admin"):
+ def checkout(self,id,borrower,actor="admin",manual_confirmed=False):
   with self.tx() as c:
    d=self._device(c,id); self._expire(c)
    if self._loan(c,id):raise Fault(409,"Ноутбук уже выдан")
    if self._job(c,id):raise Fault(409,"Выполняется исправление")
-   if self._state(c,d)!="ready":raise Fault(409,"Устройство не подтверждено как готовое")
+   reason=self._readiness_reason(c,d)
+   if reason and not manual_confirmed:raise Fault(409,"Выдача не подтверждена: "+reason+". Если ноутбук фактически выдан, отметьте ручную проверку.")
    c.execute("INSERT INTO loans(device_id,borrower,opened) VALUES(?,?,?)",(id,borrower,self.clock()))
-   self._log(c,actor,"checkout",id,"Выдача по коду")
+   self._log(c,actor,"checkout_manual" if reason else "checkout",id,"Ручная проверка; "+reason if reason else "Выдача по коду")
  def return_device(self,id,actor="admin"):
   with self.tx() as c:
    self._device(c,id); loan=self._loan(c,id)
    if not loan:raise Fault(409,"Активная выдача не найдена")
    c.execute("UPDATE loans SET returned=? WHERE id=?",(self.clock(),loan["id"]))
    self._log(c,actor,"return",id,"Возврат по коду")
+ def _readiness_reason(self,c,d):
+  if self._loan(c,d["id"]):return "Ноутбук уже выдан"
+  if self._job(c,d["id"]):return "Выполняется согласованное исправление"
+  power=self._power_state(d)
+  if power=="sleep_expected":return "Ноутбук сообщил о переходе ко сну; свежих измерений нет"
+  if power=="waking":return "Ожидается новый замер после пробуждения"
+  if d["last_seen"] is None and d["power_at"] is None:return "Агент ещё не передавал телеметрию"
+  if not self._fresh(d):return "Нет свежего сигнала"
+  if d["cache_ok"]!=1:return "Ошибка служебного кеша"
+  if d["disk"] is None or d["disk"]>=95:return "Мало места на диске или измерение недоступно"
+  if d["ram"] is None or d["ram"]>=95:return "Высокая загрузка памяти или измерение недоступно"
+  if d["battery"] is not None and d["battery"]<30:return "Заряд ниже базового порога 30%"
+  active=c.execute("SELECT kind FROM incidents WHERE device_id=? AND resolved IS NULL ORDER BY opened,id",(d["id"],)).fetchall()
+  if active:return "; ".join(KINDS[x["kind"]][0] for x in active)
+  return None
  def _state(self,c,d):
   power=self._power_state(d)
   if power:return power
   if d["last_seen"] is None and d["power_at"] is None:return "unknown"
   if not self._fresh(d):return "offline"
   if self._loan(c,d["id"]):return "issued"
-  if self._job(c,d["id"]):return "attention"
-  active=c.execute("SELECT 1 FROM incidents WHERE device_id=? AND resolved IS NULL",(d["id"],)).fetchone()
-  if active or d["cache_ok"]!=1 or d["disk"] is None or d["disk"]>=95 or d["ram"]>=95 or (d["battery"] is not None and d["battery"]<30):return "attention"
-  return "ready"
+  return "attention" if self._readiness_reason(c,d) else "ready"
  def _public(self,c,d):
   state=self._state(c,d); fresh=self._fresh(d); loan=self._loan(c,d["id"])
   return {k:d[k] for k in ("id","label","room","kind","last_seen")} | {
-   "state":state,"fresh":fresh,"issued":bool(loan),"power_hint":d["power_hint"],"power_at":d["power_at"],
+   "state":state,"fresh":fresh,"issued":bool(loan),"readiness_reason":self._readiness_reason(c,d),"power_hint":d["power_hint"],"power_at":d["power_at"],
    "last_battery":d["battery"] if d["last_seen"] is not None else None,
    "last_charging":bool(d["charging"]) if d["last_seen"] is not None and d["charging"] is not None else None,"cpu":d["cpu"] if fresh else None,
    "ram":d["ram"] if fresh else None,"disk":d["disk"] if fresh else None,"battery":d["battery"] if fresh else None,
@@ -308,22 +328,18 @@ class Store:
    for d in c.execute("SELECT * FROM devices").fetchall():
     if self._missing(d): self._open(c,d["id"],"offline")
    dev=[self._public(c,d) for d in c.execute("SELECT * FROM devices ORDER BY id")]
-   inc=[self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents ORDER BY (resolved IS NOT NULL),opened DESC,id DESC LIMIT 300")]
-   loans=[dict(l) for l in c.execute("SELECT * FROM loans ORDER BY (returned IS NOT NULL),opened DESC,id DESC LIMIT 300")]
+   inc=[self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents WHERE resolved IS NULL ORDER BY opened DESC,id DESC")]
+   inc += [self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents WHERE resolved IS NOT NULL ORDER BY opened DESC,id DESC LIMIT 300")]
+   loans=[dict(l) for l in c.execute("SELECT * FROM loans WHERE returned IS NULL ORDER BY opened DESC,id DESC")]
+   loans += [dict(l) for l in c.execute("SELECT * FROM loans WHERE returned IS NOT NULL ORDER BY opened DESC,id DESC LIMIT 300")]
    audit=[dict(a) for a in c.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 300")]
    return {"devices":dev,"incidents":inc,"loans":loans,"audit":audit,"now":self.clock(),
     "counts":{"total":len(dev),"ready":sum(d["state"]=="ready" for d in dev),"issued":sum(d["issued"] for d in dev),"incidents":sum(i["resolved"] is None for i in inc)}}
  def readiness(self,room,required,battery):
   snap=self.snapshot(); devices=[d for d in snap["devices"] if d["room"]==room]
   ready=[]; excluded=[]
-  reasons={"unknown":"Ещё нет телеметрии","sleep_expected":"Получено уведомление о сне; свежих измерений нет","waking":"Ожидается телеметрия после пробуждения","offline":"Нет свежего сигнала","issued":"Выдан","attention":"Требуется диагностика"}
   for d in devices:
-   reason=reasons.get(d["state"])
-   if d["state"]=="attention":
-    if d["cache_ok"] is False:reason="Ошибка служебного кеша"
-    elif d["disk"] is not None and d["disk"]>=95:reason="Мало места на диске"
-    elif d["ram"] is not None and d["ram"]>=95:reason="Высокая загрузка памяти"
-    elif d["battery"] is not None and d["battery"]<30:reason="Заряд ниже базового порога 30%"
+   reason=d["readiness_reason"]
    if not reason and battery>0 and (d["battery"] is None or d["battery"]<battery):
     reason="Заряд не подтверждён" if d["battery"] is None else f"Заряд ниже {battery}%"
    if reason:excluded.append({"id":d["id"],"reason":reason})

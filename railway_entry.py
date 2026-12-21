@@ -43,7 +43,11 @@ def build(env=os.environ):
     path = data_dir(env)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     db = path / "pilot.sqlite3"
-    cfg = env_ai(env)
+    try:
+        cfg = env_ai(env)
+    except (ValueError,TypeError):
+        print("SandBase configuration invalid; local diagnostics remain available.",flush=True)
+        cfg = None
     configure_admin(db, env)
     return create_app(db, None, demo=False, surface="cloud", ai_config=cfg)
 
@@ -63,8 +67,14 @@ def main():
         port = int(os.environ.get("PORT", "8080"))
         if not 1 <= port <= 65535:
             raise ValueError("Invalid PORT")
-    except (ValueError, OSError):
-        raise SystemExit("LabWatch startup configuration invalid: check volume, LABWATCH_ADMIN_KEY, SANDBASE_MODEL and PORT.") from None
+    except ValueError as exc:
+        # Only known configuration validation messages; never print values.
+        safe = str(exc)
+        if safe.startswith(("Attach a persistent Railway volume","Set LABWATCH_ADMIN_KEY","LABWATCH_ADMIN_KEY must be","Administrator and AI keys","Invalid PORT")):
+            raise SystemExit("LabWatch startup: "+safe) from None
+        raise SystemExit("LabWatch startup: invalid PORT or configuration.") from None
+    except OSError:
+        raise SystemExit("LabWatch startup: persistent storage is inaccessible. Check /data volume mount and permissions.") from None
     uvicorn.run(app, host="0.0.0.0", port=port, workers=1, proxy_headers=False,
                 access_log=False, limit_concurrency=100, timeout_keep_alive=5)
 
