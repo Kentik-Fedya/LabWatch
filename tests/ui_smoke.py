@@ -39,7 +39,15 @@ def main():
                     p.locator("#register-form [name=id]").fill(device)
                     p.locator("#register-form [name=label]").fill("Test "+device)
                     p.locator("#register-form [name=room]").fill("QA")
-                    p.locator("#register-form button").click()
+                    # Wait across a polling refresh while a form input is focused.
+                    p.wait_for_timeout(3200)
+                    assert p.locator("#register-form [name=id]").input_value()==device
+                    assert p.locator("#register-form button").get_attribute("type")=="button"
+                    with p.expect_response(lambda r:r.url.endswith("/api/devices") and r.request.method=="POST") as created:
+                        p.locator("#register-form button").click()
+                    assert created.value.status==200
+                    assert p.url.rstrip("/")==origin
+                    expect(p.locator("#shell")).to_be_visible()
                     expect(p.locator("#token-code")).to_be_visible(timeout=6000)
                     token=p.locator("#token-code").inner_text()
                     p.locator("dialog button[data-action=close]").click()
