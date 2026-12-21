@@ -1,0 +1,200 @@
+import asyncio, contextlib, hmac, re
+from pathlib import Path
+from typing import Annotated, Literal
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Request, Header, Depends, HTTPException
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ConfigDict
+from .store import Store, Fault
+from .ai import Advisor
+from . import __version__
+
+class BoundedBody:
+ """Reject oversized/chunked request bodies before buffering them in framework parsing."""
+ def __init__(self,app,limit=16384):self.app=app;self.limit=limit
+ async def __call__(self,scope,receive,send):
+  if scope["type"]!="http":return await self.app(scope,receive,send)
+  data=bytearray()
+  async def read():
+   for _ in range(256):
+    msg=await receive()
+    if msg["type"]=="http.disconnect":return False
+    part=msg.get("body",b"")
+    if len(data)+len(part)>self.limit:
+     await JSONResponse({"detail":"Слишком большой запрос"},status_code=413)(scope,receive,send);return False
+    data.extend(part)
+    if not msg.get("more_body",False):return True
+   await JSONResponse({"detail":"Слишком много фрагментов"},status_code=413)(scope,receive,send);return False
+  try:
+   if not await asyncio.wait_for(read(),timeout=8):return
+  except asyncio.TimeoutError:
+   await JSONResponse({"detail":"Тайм-аут запроса"},status_code=408)(scope,receive,send);return
+  delivered=False
+  async def replay():
+   nonlocal delivered
+   if delivered:return await receive()
+   delivered=True
+   return {"type":"http.request","body":bytes(data),"more_body":False}
+  return await self.app(scope,replay,send)
+
+WEB=Path(__file__).parent/"web"
+DeviceID=Annotated[str,Field(min_length=1,max_length=32,pattern=r"^[A-Z0-9][A-Z0-9_-]*$")]
+SampleID=Annotated[str,Field(min_length=8,max_length=64,pattern=r"^[A-Za-z0-9_-]+$")]
+Pct=Annotated[float,Field(ge=0,le=100,allow_inf_nan=False)]
+class Body(BaseModel):model_config=ConfigDict(extra="forbid")
+class Registration(Body):
+ id:DeviceID
+ label:str=Field(min_length=1,max_length=60)
+ room:str=Field(min_length=1,max_length=80)
+class Telemetry(Body):
+ sample_id:SampleID
+ measured_at:Annotated[float,Field(ge=0,allow_inf_nan=False)]|None=None
+ cpu:Pct
+ ram:Pct
+ disk:Pct
+ battery:Pct|None=None
+ charging:bool|None=None
+ cache_ok:bool
+ remediation_enabled:bool=False
+class PowerNotice(Body):
+ event_id:SampleID
+ kind:Literal["suspending","resumed"]
+class Result(Body):
+ job_id:Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
+ success:bool
+ detail:str=Field(max_length=300)
+class Checkout(Body):
+ device_id:DeviceID
+ borrower:Annotated[str,Field(min_length=1,max_length=32,pattern=r"^[A-Za-z0-9_-]+$")]
+class Return(Body):device_id:DeviceID
+class Readiness(Body):
+ room:str=Field(min_length=1,max_length=80)
+ required:int=Field(ge=1,le=200)
+ battery:int=Field(ge=0,le=100)
+class Sim(Body):
+ device_id:DeviceID
+ mode:Literal["normal","offline","load","cache","low_battery","low_disk","sleep","wake"]
+def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_config=None,surface="combined"):
+ if surface not in ("combined","staff","agent","cloud") or (surface=="agent" and (demo or ai_config is not None)) or (surface=="cloud" and (demo or admin_token is not None)):raise ValueError("Invalid server surface")
+ advisor=Advisor(ai_config)
+ store=Store(db_path,clock=clock) if clock else Store(db_path)
+ if demo:store.seed_demo()
+ @asynccontextmanager
+ async def lifespan(app):
+  async def loop():
+   count=0
+   while True:
+    await asyncio.sleep(1)
+    try:
+     await asyncio.to_thread(store.tick,demo)
+     count+=1
+     if count%3600==0:await asyncio.to_thread(store.prune)
+    except Exception as e:
+     print("LabWatch background:",type(e).__name__,flush=True)
+  task=asyncio.create_task(loop()) if background else None
+  try:yield
+  finally:
+   if task:
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):await task
+   store.close()
+ app=FastAPI(title="LabWatch",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
+ app.add_middleware(BoundedBody)
+ app.state.store=store
+ app.state.advisor=advisor
+ @app.exception_handler(Fault)
+ async def fault(request,exc):return JSONResponse({"detail":exc.detail},status_code=exc.status)
+ @app.middleware("http")
+ async def protection(request,call_next):
+  # Separate network roles. The agent gateway serves no staff panel or secrets.
+  path=request.url.path
+  if surface=="agent" and not (request.method=="POST" and re.fullmatch(r"/api/agent/[A-Z0-9][A-Z0-9_-]{0,31}/(telemetry|result|power)",path)):
+   return JSONResponse({"detail":"Маршрут недоступен"},status_code=404)
+  if surface=="staff" and path.startswith("/api/agent/"):
+   return JSONResponse({"detail":"Используйте шлюз агентов"},status_code=404)
+  raw=request.headers.get("content-length")
+  if raw:
+   try:
+    if int(raw)>16384:return JSONResponse({"detail":"Слишком большой запрос"},status_code=413)
+   except ValueError:return JSONResponse({"detail":"Неверный размер запроса"},status_code=400)
+  response=await call_next(request)
+  response.headers["Cache-Control"]="no-store"
+  if surface=="cloud":response.headers["Strict-Transport-Security"]="max-age=31536000"
+  response.headers["X-Content-Type-Options"]="nosniff"
+  response.headers["Referrer-Policy"]="no-referrer"
+  response.headers["X-Frame-Options"]="DENY"
+  response.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+  return response
+ def bearer(auth):
+  if not auth or not auth.startswith("Bearer ") or len(auth)>180 or not re.fullmatch(r"[A-Za-z0-9_-]+",auth[7:]):raise HTTPException(401,"Требуется действующий ключ")
+  return auth[7:]
+ def staff(authorization:Annotated[str|None,Header()]=None):
+  token=bearer(authorization)
+  if surface=="combined" and admin_token and hmac.compare_digest(token,admin_token):return {"id":"bootstrap","role":"admin"}
+  identity=store.staff_access(token)
+  if not identity:raise HTTPException(401,"Требуется ключ сотрудника")
+  return identity
+ def admin(identity:Annotated[dict,Depends(staff)]):
+  if identity["role"]!="admin":raise HTTPException(403,"Нужна роль администратора")
+  return identity
+ def actor(identity):return identity["role"]+":"+identity["id"]
+ def agent_token(authorization:Annotated[str|None,Header()]=None):return bearer(authorization)
+ @app.get("/")
+ def index():return FileResponse(WEB/"index.html")
+ @app.get("/health")
+ def health():return {"ok":True,"version":__version__}
+ @app.get("/api/state")
+ def state(identity:Annotated[dict,Depends(staff)]):return store.snapshot()|{"demo":demo,"version":__version__,"staff":identity}|app.state.advisor.public
+ @app.post("/api/devices")
+ def register(b:Registration,identity:Annotated[dict,Depends(admin)]):
+  label=b.label.strip();room=b.room.strip()
+  if not label or not room:raise HTTPException(422,"Название и кабинет не могут быть пустыми")
+  return {"id":b.id,"token":store.register(b.id,label,room,actor(identity))}
+ @app.post("/api/devices/{id}/rotate-token")
+ def rotate_token(id:DeviceID,identity:Annotated[dict,Depends(admin)]):return {"id":id,"token":store.rotate_device(id,actor(identity))}
+ @app.post("/api/agent/{id}/telemetry")
+ def telemetry(id:DeviceID,b:Telemetry,token:str=Depends(agent_token)):return store.ingest(id,token,b.model_dump())
+ @app.post("/api/agent/{id}/power")
+ def power(id:DeviceID,b:PowerNotice,token:str=Depends(agent_token)):return store.power_notice(id,token,b.event_id,b.kind)
+ @app.post("/api/agent/{id}/result")
+ def result(id:DeviceID,b:Result,token:str=Depends(agent_token)):
+  store.result(id,token,b.job_id,b.success,b.detail);return {"ok":True}
+ @app.post("/api/checkout")
+ def checkout(b:Checkout,identity:Annotated[dict,Depends(staff)]):
+  store.checkout(b.device_id,b.borrower,actor(identity));return {"ok":True}
+ @app.post("/api/return")
+ def ret(b:Return,identity:Annotated[dict,Depends(staff)]):
+  store.return_device(b.device_id,actor(identity));return {"ok":True}
+ @app.post("/api/readiness",dependencies=[Depends(staff)])
+ def ready(b:Readiness):return store.readiness(b.room,b.required,b.battery)
+ @app.post("/api/incidents/{id}/approve")
+ def approve(id:int,identity:Annotated[dict,Depends(staff)]):return {"job_id":store.approve(id,actor(identity))}
+ @app.post("/api/incidents/{id}/escalate")
+ def escalate(id:int,identity:Annotated[dict,Depends(staff)]):
+  store.escalate(id,actor(identity));return {"ok":True}
+ @app.post("/api/incidents/{id}/explain",dependencies=[Depends(staff)])
+ def explain(id:int):
+  snap=store.snapshot();inc=next((x for x in snap["incidents"] if x["id"]==id),None)
+  if not inc:raise HTTPException(404,"Инцидент не найден")
+  dev=next(x for x in snap["devices"] if x["id"]==inc["device_id"])
+  metrics={k:dev[k] for k in ("cpu","ram","disk","battery","cache_ok","fresh")}
+  return app.state.advisor.explain(inc["kind"],inc["diagnosis"],metrics)
+ @app.post("/api/sim")
+ def sim(b:Sim,identity:Annotated[dict,Depends(admin)]):
+  if not demo:raise HTTPException(403,"Тестовый стенд отключён")
+  store.set_sim(b.device_id,b.mode,actor(identity));return {"ok":True}
+ @app.get("/api/label/{id}",dependencies=[Depends(staff)])
+ def label(id:DeviceID):
+  if not any(d["id"]==id for d in store.snapshot()["devices"]):raise HTTPException(404,"Устройство не найдено")
+  from reportlab.graphics.barcode.qr import QrCodeWidget
+  from reportlab.graphics.shapes import Drawing
+  from reportlab.graphics import renderSVG
+  # Only an opaque device ID, never credentials or learner data.
+  qr=QrCodeWidget("LABWATCH:"+id)
+  x0,y0,x1,y1=qr.getBounds();size=200
+  d=Drawing(size,size,transform=[size/(x1-x0),0,0,size/(y1-y0),-x0*size/(x1-x0),-y0*size/(y1-y0)])
+  d.add(qr);body=renderSVG.drawToString(d)
+  return Response(body,media_type="image/svg+xml")
+ app.mount("/static",StaticFiles(directory=WEB),name="static")
+ return app

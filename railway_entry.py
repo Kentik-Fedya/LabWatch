@@ -1,0 +1,72 @@
+"""One-worker Railway pilot. TLS terminates at the Railway HTTPS edge."""
+import os
+import re
+from pathlib import Path
+from labwatch.ai import AIConfig
+from labwatch.store import Store, digest
+from labwatch.app import create_app
+
+def env_ai(env):
+    key = env.get("SANDBASE_API_KEY", "")
+    if not key:
+        return None
+    return AIConfig("SandBase", "https://api.sandbase.ai/v1",
+                    env.get("SANDBASE_MODEL", "google/gemini-2.5-flash-lite"), key)
+
+def data_dir(env):
+    if env.get("RAILWAY_PROJECT_ID") and not env.get("RAILWAY_VOLUME_MOUNT_PATH"):
+        raise ValueError("Attach a persistent Railway volume at /data before deploying.")
+    return Path(env.get("RAILWAY_VOLUME_MOUNT_PATH") or env.get("LABWATCH_DATA_DIR", "data"))
+
+def configure_admin(db, env):
+    key = env.get("LABWATCH_ADMIN_KEY", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{40,100}", key):
+        raise ValueError("Set LABWATCH_ADMIN_KEY to a random URL-safe secret of 40–100 characters.")
+    if len(set(key)) < 14:
+        raise ValueError("LABWATCH_ADMIN_KEY must be a strong random secret.")
+    if key == env.get("SANDBASE_API_KEY"):
+        raise ValueError("Administrator and AI keys must differ.")
+    store = Store(db)
+    try:
+        with store.tx() as c:
+            old = c.execute("SELECT token_hash, active FROM staff WHERE id='railway-admin'").fetchone()
+            if old and old["token_hash"] == digest(key) and old["active"]:
+                return
+            c.execute("INSERT INTO staff(id,role,token_hash,active) VALUES('railway-admin','admin',?,1) "
+                      "ON CONFLICT(id) DO UPDATE SET role='admin',token_hash=excluded.token_hash,active=1",
+                      (digest(key),))
+            store._log(c, "server-admin", "staff_issued", None, "railway-admin / admin (environment)")
+    finally:
+        store.close()
+
+def build(env=os.environ):
+    path = data_dir(env)
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    db = path / "pilot.sqlite3"
+    cfg = env_ai(env)
+    configure_admin(db, env)
+    return create_app(db, None, demo=False, surface="cloud", ai_config=cfg)
+
+def main():
+    import uvicorn
+    try:
+        path = data_dir(os.environ)
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # Docker starts as root only to set the mounted directory owner; the app runs as uid 10001.
+        if os.name == "posix" and os.getuid() == 0:
+            os.chown(path, 10001, 10001)
+            os.chmod(path, 0o700)
+            os.setgroups([])
+            os.setgid(10001)
+            os.setuid(10001)
+        app = build()
+        port = int(os.environ.get("PORT", "8080"))
+        if not 1 <= port <= 65535:
+            raise ValueError("Invalid PORT")
+    except (ValueError, OSError):
+        raise SystemExit("LabWatch startup configuration invalid: check volume, LABWATCH_ADMIN_KEY, SANDBASE_MODEL and PORT.") from None
+    uvicorn.run(app, host="0.0.0.0", port=port, workers=1, proxy_headers=False,
+                access_log=False, limit_concurrency=100, timeout_keep_alive=5)
+
+if __name__ == "__main__":
+    main()

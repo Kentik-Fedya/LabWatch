@@ -1,0 +1,15 @@
+.venv/
+.venv-agent/
+data/
+__pycache__/
+*.pyc
+*.sqlite3*
+*.key
+.env
+.env.*
+!.env.example
+*.db
+*.pem
+*.pfx
+agent-config.json
+ai_config.json

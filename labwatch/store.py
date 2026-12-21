@@ -1,0 +1,388 @@
+import sqlite3, threading, secrets, hashlib, hmac, time, uuid
+from contextlib import contextmanager
+
+OFFLINE_AFTER=30
+SLEEP_GRACE=24*3600
+RESUME_GRACE=30
+JOB_TTL=90
+ACTIVE_JOBS=("queued","running","verify")
+ACTION="rebuild_own_cache"
+KINDS={
+ "offline":("Нет связи","Сервер не получил свежую телеметрию. Причина неизвестна: сон, выключение, сеть или агент."),
+ "cpu":("Устойчивая нагрузка CPU","Три последовательных измерения CPU не ниже 90%. Это нагрузка, а не доказанная поломка."),
+ "cache":("Ошибка кеша агента","Самопроверка выявила ошибку собственного служебного кеша LabWatch."),
+ "disk":("Мало места на диске","Занято не менее 95% диска. Необходимо проверить причину; файлы пользователя автоматически не удаляются.")
+}
+def digest(s): return hashlib.sha256(s.encode()).hexdigest()
+class Fault(Exception):
+ def __init__(self,status,detail): super().__init__(detail); self.status=status; self.detail=detail
+
+class Store:
+ def __init__(self,path,clock=time.time):
+  self.clock=clock; self.lock=threading.RLock()
+  self.db=sqlite3.connect(path,check_same_thread=False,timeout=10)
+  self.db.row_factory=sqlite3.Row
+  with self.lock:
+   self.db.executescript("""
+   PRAGMA foreign_keys=ON;
+   PRAGMA journal_mode=WAL;
+   CREATE TABLE IF NOT EXISTS devices(
+    id TEXT PRIMARY KEY, label TEXT NOT NULL, room TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('real','sim')), token_hash TEXT,
+    created REAL NOT NULL, last_seen REAL, cpu REAL, ram REAL, disk REAL,
+    battery REAL, charging INTEGER, cache_ok INTEGER, enabled INTEGER DEFAULT 0,
+    high_count INTEGER DEFAULT 0, low_count INTEGER DEFAULT 0,
+    sim_mode TEXT DEFAULT 'normal'
+   );
+   CREATE TABLE IF NOT EXISTS samples(
+    device_id TEXT NOT NULL REFERENCES devices(id), sample_id TEXT NOT NULL,
+    at REAL NOT NULL, cpu REAL,ram REAL,disk REAL,battery REAL,charging INTEGER,cache_ok INTEGER,
+    PRIMARY KEY(device_id,sample_id)
+   );
+   CREATE INDEX IF NOT EXISTS samples_at ON samples(at);
+   CREATE TABLE IF NOT EXISTS power_events(
+    device_id TEXT NOT NULL REFERENCES devices(id), event_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('suspending','resumed')), at REAL NOT NULL,
+    PRIMARY KEY(device_id,event_id)
+   );
+   CREATE INDEX IF NOT EXISTS power_events_at ON power_events(at);
+   CREATE TABLE IF NOT EXISTS loans(
+    id INTEGER PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id),
+    borrower TEXT NOT NULL, opened REAL NOT NULL, returned REAL
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS open_loan ON loans(device_id) WHERE returned IS NULL;
+   CREATE TABLE IF NOT EXISTS incidents(
+    id INTEGER PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id), kind TEXT NOT NULL,
+    opened REAL NOT NULL, updated REAL NOT NULL,resolved REAL,
+    human INTEGER DEFAULT 0, note TEXT DEFAULT ''
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS open_incident ON incidents(device_id,kind) WHERE resolved IS NULL;
+   CREATE TABLE IF NOT EXISTS jobs(
+    id TEXT PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES incidents(id),device_id TEXT NOT NULL REFERENCES devices(id),
+    action TEXT NOT NULL,status TEXT NOT NULL,created REAL NOT NULL,deadline REAL NOT NULL,updated REAL NOT NULL,
+    detail TEXT DEFAULT ''
+   );
+   CREATE UNIQUE INDEX IF NOT EXISTS active_job ON jobs(device_id) WHERE status IN ('queued','running','verify');
+   CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at REAL NOT NULL,actor TEXT NOT NULL,event TEXT NOT NULL,device_id TEXT,detail TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS staff(
+    id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','curator')),
+    token_hash TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1
+   );
+   """)
+   # Additive migration; transaction serializes concurrent gateway/panel startup.
+   with self.tx() as c:
+    columns={r["name"] for r in c.execute("PRAGMA table_info(devices)")}
+    for name,typ in (("power_hint","TEXT"),("power_at","REAL")):
+     if name not in columns:c.execute("ALTER TABLE devices ADD COLUMN "+name+" "+typ)
+ def close(self):
+  with self.lock: self.db.close()
+ @contextmanager
+ def tx(self):
+  with self.lock:
+   try:
+    self.db.execute("BEGIN IMMEDIATE"); yield self.db; self.db.commit()
+   except Exception: self.db.rollback(); raise
+ def _log(self,c,actor,event,device=None,detail=""):
+  c.execute("INSERT INTO audit(at,actor,event,device_id,detail) VALUES(?,?,?,?,?)",(self.clock(),actor,event,device,detail[:500]))
+ def _device(self,c,id):
+  d=c.execute("SELECT * FROM devices WHERE id=?",(id,)).fetchone()
+  if not d: raise Fault(404,"Устройство не найдено")
+  return d
+ def _loan(self,c,id): return c.execute("SELECT * FROM loans WHERE device_id=? AND returned IS NULL",(id,)).fetchone()
+ def _job(self,c,id): return c.execute("SELECT * FROM jobs WHERE device_id=? AND status IN ('queued','running','verify')",(id,)).fetchone()
+ def _fresh(self,d,now=None):
+  return d["power_hint"] is None and d["last_seen"] is not None and 0<=(self.clock() if now is None else now)-d["last_seen"]<OFFLINE_AFTER
+ def _power_state(self,d,now=None):
+  if d["power_at"] is None:return None
+  age=(self.clock() if now is None else now)-d["power_at"]
+  if d["power_hint"]=="suspending" and 0<=age<SLEEP_GRACE:return "sleep_expected"
+  if d["power_hint"]=="resumed" and 0<=age<RESUME_GRACE:return "waking"
+  return None
+ def _missing(self,d):
+  return (d["last_seen"] is not None or d["power_at"] is not None) and not self._fresh(d) and self._power_state(d) is None
+ def _power_notice(self,c,id,event_id,kind):
+  d=self._device(c,id); now=self.clock()
+  if kind not in ("suspending","resumed"):raise Fault(422,"Неизвестное событие питания")
+  if c.execute("SELECT 1 FROM power_events WHERE device_id=? AND event_id=?",(id,event_id)).fetchone():return {"duplicate":True}
+  c.execute("INSERT INTO power_events(device_id,event_id,kind,at) VALUES(?,?,?,?)",(id,event_id,kind,now))
+  # Repeated notices cannot indefinitely extend the planned-sleep grace.
+  if d["power_hint"]==kind:return {"duplicate":True}
+  if d["power_hint"]!=kind:
+   c.execute("UPDATE devices SET power_hint=?,power_at=?,high_count=0,low_count=0 WHERE id=?",(kind,now,id))
+   self._log(c,"agent" if d["kind"]=="real" else "system","power_"+kind,id,
+    "Получено уведомление о переходе ко сну; текущие измерения не подтверждены" if kind=="suspending" else "Получено уведомление о пробуждении; ожидается свежая телеметрия")
+  # Receipt confirms only communication, not OS availability or a current battery level.
+  self._resolve(c,id,"offline")
+  if kind=="suspending":
+   # Do not execute an old approval after a sleep transition.
+   c.execute("UPDATE incidents SET human=1,note='Переход ко сну: подтвердите состояние вручную' WHERE id IN (SELECT incident_id FROM jobs WHERE device_id=? AND status IN ('queued','running','verify'))",(id,))
+   c.execute("UPDATE jobs SET status='cancelled',updated=?,detail='Переход ко сну: требуется новая проверка' WHERE device_id=? AND status IN ('queued','running','verify')",(now,id))
+  return {"duplicate":False}
+ def power_notice(self,id,token,event_id,kind):
+  with self.tx() as c:
+   self.authorize(id,token)
+   return self._power_notice(c,id,event_id,kind)
+ def issue_staff(self,id,role,rotate=False):
+  import re
+  if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}",id) or role not in ("admin","curator") or id.lower()=="bootstrap":raise Fault(422,"Недопустимый ID или роль сотрудника")
+  token=secrets.token_urlsafe(36)
+  with self.tx() as c:
+   old=c.execute("SELECT id FROM staff WHERE id=?",(id,)).fetchone()
+   if old and not rotate:raise Fault(409,"Сотрудник уже существует; используйте ротацию")
+   if rotate and not old:raise Fault(404,"Сотрудник не найден")
+   if old:c.execute("UPDATE staff SET role=?,token_hash=?,active=1 WHERE id=?",(role,digest(token),id))
+   else:c.execute("INSERT INTO staff(id,role,token_hash) VALUES(?,?,?)",(id,role,digest(token)))
+   self._log(c,"server-admin","staff_issued",None,id+" / "+role)
+  return token
+ def revoke_staff(self,id):
+  with self.tx() as c:
+   if not c.execute("UPDATE staff SET active=0 WHERE id=? AND active=1",(id,)).rowcount:raise Fault(404,"Активный сотрудник не найден")
+   self._log(c,"server-admin","staff_revoked",None,id)
+ def list_staff(self):
+  with self.lock:return [dict(r) for r in self.db.execute("SELECT id,role,active FROM staff ORDER BY id")]
+ def staff_access(self,token):
+  with self.lock:
+   r=self.db.execute("SELECT id,role FROM staff WHERE token_hash=? AND active=1",(digest(token),)).fetchone()
+   return dict(r) if r else None
+ def register(self,id,label,room,actor="admin"):
+  token=secrets.token_urlsafe(32)
+  with self.tx() as c:
+   if c.execute("SELECT 1 FROM devices WHERE id=?",(id,)).fetchone(): raise Fault(409,"Этот ID уже зарегистрирован")
+   c.execute("INSERT INTO devices(id,label,room,kind,token_hash,created) VALUES(?,?,?,?,?,?)",(id,label,room,"real",digest(token),self.clock()))
+   self._log(c,actor,"registered",id,"Создан уникальный токен устройства")
+  return token
+ def rotate_device(self,id,actor="admin"):
+  token=secrets.token_urlsafe(32)
+  with self.tx() as c:
+   d=self._device(c,id)
+   if d["kind"]!="real":raise Fault(403,"Нужен реальный агент")
+   c.execute("UPDATE devices SET token_hash=?,last_seen=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0 WHERE id=?",(digest(token),id))
+   c.execute("UPDATE incidents SET human=1,note='Токен сменён: требуется проверка человеком' WHERE id IN (SELECT incident_id FROM jobs WHERE device_id=? AND status IN ('queued','running','verify'))",(id,))
+   c.execute("UPDATE jobs SET status='cancelled',updated=?,detail='Токен устройства сменён' WHERE device_id=? AND status IN ('queued','running','verify')",(self.clock(),id))
+   self._log(c,actor,"device_token_rotated",id,"Старый токен отозван")
+  return token
+ def authorize(self,id,token):
+  with self.lock:
+   d=self.db.execute("SELECT token_hash,kind FROM devices WHERE id=?",(id,)).fetchone()
+   if not d or d["kind"]!="real" or not d["token_hash"] or not hmac.compare_digest(d["token_hash"],digest(token)):
+    raise Fault(401,"Неверный токен устройства")
+ def _open(self,c,id,kind):
+  now=self.clock()
+  old=c.execute("SELECT id FROM incidents WHERE device_id=? AND kind=? AND resolved IS NULL",(id,kind)).fetchone()
+  if old:
+   c.execute("UPDATE incidents SET updated=? WHERE id=?",(now,old["id"])); return old["id"]
+  cur=c.execute("INSERT INTO incidents(device_id,kind,opened,updated) VALUES(?,?,?,?)",(id,kind,now,now))
+  self._log(c,"system","incident_open",id,KINDS[kind][0]); return cur.lastrowid
+ def _resolve(self,c,id,kind):
+  inc=c.execute("SELECT id FROM incidents WHERE device_id=? AND kind=? AND resolved IS NULL",(id,kind)).fetchone()
+  if inc:
+   # Fresh telemetry resolves the condition; a job already reporting success is independently verified.
+   c.execute("UPDATE incidents SET resolved=?,updated=? WHERE id=?",(self.clock(),self.clock(),inc["id"]))
+   c.execute("UPDATE jobs SET status='succeeded',updated=?,detail='Подтверждено новой телеметрией' WHERE incident_id=? AND status='verify'",(self.clock(),inc["id"]))
+   c.execute("UPDATE jobs SET status='cancelled',updated=?,detail='Условие больше не наблюдается' WHERE incident_id=? AND status IN ('queued','running')",(self.clock(),inc["id"]))
+   self._log(c,"system","incident_resolved",id,KINDS[kind][0])
+ def _expire(self,c):
+  now=self.clock()
+  expired=c.execute("SELECT * FROM jobs WHERE status IN ('queued','running','verify') AND deadline<=?",(now,)).fetchall()
+  for j in expired:
+   c.execute("UPDATE jobs SET status='failed',updated=?,detail='Истёк срок выполнения или проверки' WHERE id=?",(now,j["id"]))
+   c.execute("UPDATE incidents SET human=1,note='Тайм-аут: требуется проверка человеком' WHERE id=? AND resolved IS NULL",(j["incident_id"],))
+   self._log(c,"system","recovery_timeout",j["device_id"],j["id"])
+ def _claim(self,c,id):
+  d=self._device(c,id); j=self._job(c,id)
+  if not j or j["status"]!="queued" or not self._fresh(d) or not d["enabled"] or self._loan(c,id): return None
+  if j["deadline"]<=self.clock(): return None
+  c.execute("UPDATE jobs SET status='running',updated=? WHERE id=?",(self.clock(),j["id"]))
+  self._log(c,"agent","recovery_started",id,j["action"])
+  return {"id":j["id"],"action":j["action"]}
+ def _ingest(self,c,id,s,claim=True):
+  d=self._device(c,id); now=self.clock(); self._expire(c)
+  if d["kind"]=="real" and s.get("measured_at") is not None and abs(now-s["measured_at"])>45:
+   raise Fault(409,"Просроченная телеметрия или неверное время устройства")
+  exists=c.execute("SELECT 1 FROM samples WHERE device_id=? AND sample_id=?",(id,s["sample_id"])).fetchone()
+  if exists: return {"duplicate":True,"job":None}
+  c.execute("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?)",(id,s["sample_id"],now,s["cpu"],s["ram"],s["disk"],s.get("battery"),s.get("charging"),s["cache_ok"]))
+  contiguous=d["power_hint"] is None and d["last_seen"] is not None and 0<=now-d["last_seen"]<=15
+  # Real consecutive measurements must be spaced; no burst may artificially trigger high CPU.
+  enough=d["power_hint"] is not None or d["last_seen"] is None or now-d["last_seen"]>=5
+  high=((d["high_count"] if contiguous else 0)+1 if s["cpu"]>=90 else 0) if enough else d["high_count"]
+  low=((d["low_count"] if contiguous else 0)+1 if s["cpu"]<80 else 0) if enough else d["low_count"]
+  # Always break the respective streak on a contradictory value.
+  if s["cpu"]<90: high=0
+  if s["cpu"]>=80: low=0
+  c.execute("UPDATE devices SET last_seen=?,cpu=?,ram=?,disk=?,battery=?,charging=?,cache_ok=?,enabled=?,high_count=?,low_count=?,power_hint=NULL WHERE id=?",
+   (now,s["cpu"],s["ram"],s["disk"],s.get("battery"),s.get("charging"),s["cache_ok"],s.get("remediation_enabled",False),high,low,id))
+  if d["power_hint"] is not None:
+   self._log(c,"agent" if d["kind"]=="real" else "system","power_telemetry_restored",id,"Получена новая телеметрия после паузы")
+  self._resolve(c,id,"offline")
+  if high>=3:self._open(c,id,"cpu")
+  if low>=2:self._resolve(c,id,"cpu")
+  if s["disk"]>=95:self._open(c,id,"disk")
+  elif s["disk"]<90:self._resolve(c,id,"disk")
+  if not s["cache_ok"]:self._open(c,id,"cache")
+  else:self._resolve(c,id,"cache")
+  return {"duplicate":False,"job":self._claim(c,id) if claim else None}
+ def ingest(self,id,token,s):
+  with self.tx() as c:
+   self.authorize(id,token)
+   return self._ingest(c,id,s)
+ def _result(self,c,id,job_id,success,detail):
+  self._expire(c)
+  j=c.execute("SELECT * FROM jobs WHERE id=? AND device_id=?",(job_id,id)).fetchone()
+  if not j:raise Fault(404,"Задача не найдена")
+  if j["status"]!="running":raise Fault(409,"Задача уже завершена или просрочена")
+  status="verify" if success else "failed"
+  c.execute("UPDATE jobs SET status=?,updated=?,detail=? WHERE id=?",(status,self.clock(),detail[:300],job_id))
+  if not success:c.execute("UPDATE incidents SET human=1,note='Агент не смог исправить: требуется человек' WHERE id=?",(j["incident_id"],))
+  self._log(c,"agent","recovery_result",id,status+": "+detail[:200])
+ def result(self,id,token,job_id,success,detail):
+  with self.tx() as c:
+   self.authorize(id,token)
+   self._result(c,id,job_id,success,detail)
+ def approve(self,inc_id,actor="admin"):
+  with self.tx() as c:
+   self._expire(c); i=c.execute("SELECT * FROM incidents WHERE id=? AND resolved IS NULL",(inc_id,)).fetchone()
+   if not i:raise Fault(404,"Активный инцидент не найден")
+   d=self._device(c,i["device_id"])
+   if i["kind"]!="cache" or i["human"]:raise Fault(409,"Исправление не разрешено, нужна ручная проверка")
+   if not self._fresh(d) or not d["enabled"]:raise Fault(409,"Агент не готов к согласованному исправлению")
+   if self._loan(c,d["id"]):raise Fault(409,"Ноутбук выдан: сначала верните его")
+   if self._job(c,d["id"]):raise Fault(409,"Уже есть активная задача")
+   j=uuid.uuid4().hex; now=self.clock()
+   c.execute("INSERT INTO jobs(id,incident_id,device_id,action,status,created,deadline,updated) VALUES(?,?,?,?,?,?,?,?)",(j,inc_id,d["id"],ACTION,"queued",now,now+JOB_TTL,now))
+   self._log(c,actor,"recovery_approved",d["id"],ACTION)
+   return j
+ def escalate(self,inc_id,actor="admin"):
+  with self.tx() as c:
+   i=c.execute("SELECT * FROM incidents WHERE id=? AND resolved IS NULL",(inc_id,)).fetchone()
+   if not i:raise Fault(404,"Активный инцидент не найден")
+   # Cannot honestly promise cancellation after an agent has already claimed a job.
+   active=self._job(c,i["device_id"])
+   if active and active["status"] in ("running","verify"):raise Fault(409,"Дождитесь результата или тайм-аута запущенной операции")
+   c.execute("UPDATE jobs SET status='cancelled',updated=?,detail='Передано человеку' WHERE incident_id=? AND status='queued'",(self.clock(),inc_id))
+   c.execute("UPDATE incidents SET human=1,note='Передано ответственному специалисту' WHERE id=?",(inc_id,))
+   self._log(c,actor,"escalated",i["device_id"],KINDS[i["kind"]][0])
+ def checkout(self,id,borrower,actor="admin"):
+  with self.tx() as c:
+   d=self._device(c,id); self._expire(c)
+   if self._loan(c,id):raise Fault(409,"Ноутбук уже выдан")
+   if self._job(c,id):raise Fault(409,"Выполняется исправление")
+   if self._state(c,d)!="ready":raise Fault(409,"Устройство не подтверждено как готовое")
+   c.execute("INSERT INTO loans(device_id,borrower,opened) VALUES(?,?,?)",(id,borrower,self.clock()))
+   self._log(c,actor,"checkout",id,"Выдача по коду")
+ def return_device(self,id,actor="admin"):
+  with self.tx() as c:
+   self._device(c,id); loan=self._loan(c,id)
+   if not loan:raise Fault(409,"Активная выдача не найдена")
+   c.execute("UPDATE loans SET returned=? WHERE id=?",(self.clock(),loan["id"]))
+   self._log(c,actor,"return",id,"Возврат по коду")
+ def _state(self,c,d):
+  power=self._power_state(d)
+  if power:return power
+  if d["last_seen"] is None and d["power_at"] is None:return "unknown"
+  if not self._fresh(d):return "offline"
+  if self._loan(c,d["id"]):return "issued"
+  if self._job(c,d["id"]):return "attention"
+  active=c.execute("SELECT 1 FROM incidents WHERE device_id=? AND resolved IS NULL",(d["id"],)).fetchone()
+  if active or d["cache_ok"]!=1 or d["disk"] is None or d["disk"]>=95 or d["ram"]>=95 or (d["battery"] is not None and d["battery"]<30):return "attention"
+  return "ready"
+ def _public(self,c,d):
+  state=self._state(c,d); fresh=self._fresh(d); loan=self._loan(c,d["id"])
+  return {k:d[k] for k in ("id","label","room","kind","last_seen")} | {
+   "state":state,"fresh":fresh,"issued":bool(loan),"power_hint":d["power_hint"],"power_at":d["power_at"],
+   "last_battery":d["battery"] if d["last_seen"] is not None else None,
+   "last_charging":bool(d["charging"]) if d["last_seen"] is not None and d["charging"] is not None else None,"cpu":d["cpu"] if fresh else None,
+   "ram":d["ram"] if fresh else None,"disk":d["disk"] if fresh else None,"battery":d["battery"] if fresh else None,
+   "charging":bool(d["charging"]) if fresh and d["charging"] is not None else None,"enabled":bool(d["enabled"]),
+   "cache_ok":bool(d["cache_ok"]) if fresh and d["cache_ok"] is not None else None,"sim_mode":d["sim_mode"] if d["kind"]=="sim" else None}
+ def _inc_public(self,c,i):
+  d=self._device(c,i["device_id"])
+  j=c.execute("SELECT * FROM jobs WHERE incident_id=? ORDER BY created DESC LIMIT 1",(i["id"],)).fetchone()
+  return dict(i)|{"title":KINDS[i["kind"]][0],"diagnosis":KINDS[i["kind"]][1],"room":d["room"],"device_kind":d["kind"],
+   "proposed_action":"Пересоздать только собственный служебный кеш LabWatch" if i["kind"]=="cache" else None,
+   "can_approve":i["resolved"] is None and not i["human"] and i["kind"]=="cache" and self._fresh(d) and bool(d["enabled"]) and not self._loan(c,d["id"]) and not self._job(c,d["id"]),
+   "job":dict(j) if j else None}
+ def snapshot(self):
+  with self.tx() as c:
+   self._expire(c)
+   for d in c.execute("SELECT * FROM devices").fetchall():
+    if self._missing(d): self._open(c,d["id"],"offline")
+   dev=[self._public(c,d) for d in c.execute("SELECT * FROM devices ORDER BY id")]
+   inc=[self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents ORDER BY (resolved IS NOT NULL),opened DESC,id DESC LIMIT 300")]
+   loans=[dict(l) for l in c.execute("SELECT * FROM loans ORDER BY (returned IS NOT NULL),opened DESC,id DESC LIMIT 300")]
+   audit=[dict(a) for a in c.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 300")]
+   return {"devices":dev,"incidents":inc,"loans":loans,"audit":audit,"now":self.clock(),
+    "counts":{"total":len(dev),"ready":sum(d["state"]=="ready" for d in dev),"issued":sum(d["issued"] for d in dev),"incidents":sum(i["resolved"] is None for i in inc)}}
+ def readiness(self,room,required,battery):
+  snap=self.snapshot(); devices=[d for d in snap["devices"] if d["room"]==room]
+  ready=[]; excluded=[]
+  reasons={"unknown":"Ещё нет телеметрии","sleep_expected":"Получено уведомление о сне; свежих измерений нет","waking":"Ожидается телеметрия после пробуждения","offline":"Нет свежего сигнала","issued":"Выдан","attention":"Требуется диагностика"}
+  for d in devices:
+   reason=reasons.get(d["state"])
+   if d["state"]=="attention":
+    if d["cache_ok"] is False:reason="Ошибка служебного кеша"
+    elif d["disk"] is not None and d["disk"]>=95:reason="Мало места на диске"
+    elif d["ram"] is not None and d["ram"]>=95:reason="Высокая загрузка памяти"
+    elif d["battery"] is not None and d["battery"]<30:reason="Заряд ниже базового порога 30%"
+   if not reason and battery>0 and (d["battery"] is None or d["battery"]<battery):
+    reason="Заряд не подтверждён" if d["battery"] is None else f"Заряд ниже {battery}%"
+   if reason:excluded.append({"id":d["id"],"reason":reason})
+   else:ready.append(d["id"])
+  deficit=max(0,required-len(ready))
+  reserves=[d["id"] for d in snap["devices"] if d["room"]!=room and d["state"]=="ready" and (battery==0 or (d["battery"] is not None and d["battery"]>=battery))]
+  return {"room":room,"required":required,"confirmed":len(ready),"deficit":deficit,"ready":ready,"excluded":excluded,"other_room_candidates":reserves,"at":snap["now"]}
+ def seed_demo(self):
+  with self.tx() as c:
+   if c.execute("SELECT 1 FROM devices WHERE kind='sim'").fetchone():return
+   if c.execute("SELECT 1 FROM devices WHERE id LIKE 'LAP-%'").fetchone():raise Fault(409,"Демо-ID уже используются")
+   for k in range(1,7):
+    id=f"LAP-{k:02d}";mode="offline" if k==4 else "cache" if k==5 else "normal"
+    c.execute("INSERT INTO devices(id,label,room,kind,created,sim_mode,enabled) VALUES(?,?,?,?,?,?,1)",(id,id,"Кабинет A","sim",self.clock(),mode))
+    s=self._sim_sample(id,mode if mode!="offline" else "normal");self._ingest(c,id,s,False)
+    if mode=="offline":
+     c.execute("UPDATE devices SET last_seen=? WHERE id=?",(self.clock()-45,id));self._open(c,id,"offline")
+   c.execute("INSERT INTO loans(device_id,borrower,opened) VALUES('LAP-03','DEMO-01',?)",(self.clock(),))
+   self._log(c,"system","demo_seeded",None,"6 симулированных устройств, учебная выдача")
+ def _sim_sample(self,id,mode):
+  n=int(id.split("-")[-1]); vals=[(24,58,34,96),(31,46,41,88),(36,62,48,72),(20,38,28,83),(87,92,86,67),(28,49,37,76)]
+  cpu,ram,disk,bat=vals[(n-1)%6]
+  if mode=="normal" and n==5:cpu,ram,disk=27,50,42
+  if mode=="load":cpu=97
+  if mode=="low_disk":disk=98
+  if mode=="low_battery":bat=15
+  return {"sample_id":uuid.uuid4().hex,"cpu":cpu,"ram":ram,"disk":disk,"battery":bat,"charging":False,"cache_ok":mode!="cache","remediation_enabled":True}
+ def set_sim(self,id,mode,actor="admin"):
+  with self.tx() as c:
+   d=self._device(c,id)
+   if d["kind"]!="sim":raise Fault(403,"Только симулятор")
+   if self._job(c,id):raise Fault(409,"Дождитесь завершения тестовой операции")
+   c.execute("UPDATE devices SET sim_mode=? WHERE id=?",(mode,id));self._log(c,actor,"simulation",id,mode)
+   if mode=="sleep":self._power_notice(c,id,uuid.uuid4().hex,"suspending")
+   elif mode=="wake":self._power_notice(c,id,uuid.uuid4().hex,"resumed")
+   elif mode=="offline":c.execute("UPDATE devices SET power_hint=NULL,power_at=NULL WHERE id=?",(id,))
+   else:self._ingest(c,id,self._sim_sample(id,mode),False)
+ def tick(self,demo):
+  with self.tx() as c:
+   self._expire(c);now=self.clock()
+   if demo:
+    for d in c.execute("SELECT * FROM devices WHERE kind='sim'").fetchall():
+     if d["sim_mode"] in ("offline","sleep"):continue
+     if d["sim_mode"]=="wake":
+      if d["power_at"] is not None and now-d["power_at"]>=3:
+       c.execute("UPDATE devices SET sim_mode='normal' WHERE id=?",(d["id"],));self._ingest(c,d["id"],self._sim_sample(d["id"],"normal"),False)
+      continue
+     if d["last_seen"] is None or now-d["last_seen"]>=10:
+      j=self._job(c,d["id"])
+      if j and j["status"]=="queued":
+       job=self._claim(c,d["id"])
+       if job:
+        c.execute("UPDATE devices SET sim_mode='normal' WHERE id=?",(d["id"],))
+        self._result(c,d["id"],job["id"],True,"Симуляция: кеш восстановлен")
+        self._ingest(c,d["id"],self._sim_sample(d["id"],"normal"),False);continue
+      self._ingest(c,d["id"],self._sim_sample(d["id"],d["sim_mode"]),False)
+   for d in c.execute("SELECT * FROM devices").fetchall():
+    if self._missing(d):self._open(c,d["id"],"offline")
+ def prune(self):
+  with self.tx() as c:
+   c.execute("DELETE FROM samples WHERE at<?",(self.clock()-7*86400,))
+   c.execute("DELETE FROM power_events WHERE at<?",(self.clock()-7*86400,))
