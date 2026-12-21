@@ -27,7 +27,7 @@ function deviceSetup(d){
   '<p>Windows 10/11 · x64. Файл привязан к этому ПК и подходит для одной установки до <strong>'+e(new Date(d.expires*1000).toLocaleTimeString('ru-RU'))+'</strong>.</p>'+
   '<p class="note">Служба LabWatch автоматически запустится вместе с Windows. Она передаёт технические показатели и число системных ошибок. Содержимое файлов, экран и ввод с клавиатуры не собираются.</p>'+
   '<div class="actions">'+btn('installer',ico('download')+' Скачать LabWatch.exe','','primary')+'</div>'+help+
-  '<p class="small muted">Имя файла должно быть LabWatch.exe. Если уже установлен новый агент, сначала выполните .\\LabWatch.exe remove. При блокировке неподписанного файла обратитесь к IT.</p>'+
+  '<p class="small muted">Имя файла должно быть LabWatch.exe. Если уже установлен новый агент, сначала выполните .\\LabWatch.exe remove. Для старого агента v0.6 используйте .\\install-agent.ps1 -Mode Remove из его архива. При блокировке неподписанного файла обратитесь к IT.</p>'+
   '<p id="pair-status" class="note">Ожидаем первый замер</p>'+modalMsg);
  const download=$('[data-action="installer"]');
  download.onclick=async ev=>{
@@ -68,7 +68,7 @@ function inspect(id,live=false){
  btn('ask-device',ico('assistant')+' Спросить помощника',id)+btn('qr','QR-метка',id)+
  (!d.issued?btn('issue-device','Выдать',id,'flat'):btn('quick-return','Вернуть',id,'flat'))+'</div>';
  const management=real&&admin?'<h3>Управление агентом</h3><div class="actions">'+
- (managed?btn('pause',d.paused?'Возобновить сбор':'Приостановить сбор',id):'')+
+ (managed?btn(d.paused?'resume':'pause',d.paused?'Возобновить сбор':'Приостановить сбор',id):'')+
  (snap.installer?btn('pair-new','Подключить заново',id):'')+
  (!managed&&!snap.installer?btn('rotate-token','Перевыпустить токен',id,'flat'):'')+(d.connected||d.pair_pending?btn('detach','Отозвать доступ',id,'danger'):'')+
  '</div><p class="small muted">Пауза оставляет только проверку разрешения на сбор. Отзыв остановит связь. Для удаления службы выполните .\\LabWatch.exe remove на самом ПК.</p>':'';
@@ -162,7 +162,7 @@ function handleDesk(a,id,t){
   desk.draft=('Сводка · '+(desk.device||'Все устройства')+'\n'+m.text).slice(0,2400);go('team');$('#team-form textarea')?.focus();return true
  }
  if(a==='copy'){copyText('#'+id);return true}
- if(!['pause','detach','diagnose','ai-check','ai-off','revoke'].includes(a))return false;
+ if(!['pause','resume','detach','diagnose','ai-check','ai-off','revoke'].includes(a))return false;
  actionWork(async()=>{
   if(a==='ai-check'||a==='ai-off'){
    if(a==='ai-off'&&!confirm('Отключить ИИ для всех сотрудников и удалить ключ, сохранённый в кабинете?'))return;
@@ -178,10 +178,12 @@ function handleDesk(a,id,t){
   const d=snap.devices.find(x=>x.id===id);
   if(!d)return;
   if(a==='detach'&&!confirm('Отключить '+id+'? Текущий доступ агента и код установки будут отозваны.'))return;
-  if(a==='pause'&&!d.paused&&!confirm('Приостановить сбор на '+id+'? Агент продолжит проверять разрешение на возобновление.'))return;
-  await json('/api/devices/'+encodeURIComponent(id)+'/'+a,a==='pause'?{paused:!d.paused}:{});
+  if(a==='pause'&&!confirm('Приостановить сбор на '+id+'? Агент продолжит проверять разрешение на возобновление.'))return;
+  const mode=a==='pause'||a==='resume';
+  const endpoint=mode?'pause':a;
+  await json('/api/devices/'+encodeURIComponent(id)+'/'+endpoint,mode?{paused:a==='pause'}:{});
   if(a==='diagnose'&&!$('#dialog').open)inspect(id);
-  notify(a==='diagnose'?'Запрос принят':a==='pause'?'Режим сбора изменён':'Доступ отозван')
+  notify(a==='diagnose'?'Запрос принят':mode?'Режим сбора изменён':'Доступ отозван')
  });return true
 }
 async function copyText(selector){
@@ -226,12 +228,17 @@ function deskSubmit(f,formID){
 }
 function updateDesk(){
  if(page==='team')fetchTeam();
+ if(page==='agents'&&document.activeElement?.id==='agent-filter'&&!$('#dialog').open&&!busy&&Date.now()-lastPointer>750){
+  const content=document.createElement('template');content.innerHTML=agents();
+  const live=$('#view .panel-body');
+  if(live)live.replaceWith(content.content.querySelector('.panel-body'));
+ }
  if(!$('#dialog').open)return;
  if(desk.detail!==null&&Date.now()-lastPointer>400&&!busy)inspect(desk.detail,true);
  if(desk.setup&&$('#pair-status')){
   const d=snap.devices.find(x=>x.id===desk.setup.id);
-  const accepted=d?.fresh&&d.agent_version&&!d.pair_pending&&d.connected&&d.last_seen>=desk.setup.expires-600;
-  $('#pair-status').textContent=accepted?'Первый замер получен · '+dt(d.last_seen):d?.pair_pending?'Ожидаем установки…':snap.now>=desk.setup.expires&&!d?.agent_version?'Срок кода истёк. Откройте карточку ПК и выберите «Подключить заново».':'Ожидаем первый замер…'
+  const accepted=d?.fresh&&d.agent_version&&!d.pair_pending&&d.connected&&d.paired_at>=desk.setup.expires-600;
+  $('#pair-status').textContent=accepted?'Первый замер получен · '+dt(d.last_seen):d?.pair_pending?'Ожидаем установки…':snap.now>=desk.setup.expires&&!(d?.paired_at>=desk.setup.expires-600)?'Срок кода истёк. Откройте карточку ПК и выберите «Подключить заново».':'Ожидаем первый замер…'
  }
 }
 

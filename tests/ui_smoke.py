@@ -86,7 +86,7 @@ def main():
                 agent=register("qa-01")
                 print("PASS login rejection + authorized login + lowercase device ID and registration",flush=True)
                 def sample(**kwargs):
-                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.7.0","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
+                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.7.1","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
                 request("/api/agent/QA-01/telemetry",agent,sample())
                 navigate("Выдача")
                 p.locator("#checkout-form [name=device]").fill("labwatch: qa-01")
@@ -138,7 +138,7 @@ def main():
                 expect(p.locator("dialog")).to_contain_text("Возобновить сбор")
                 assert request("/api/agent/QA-01/control",agent,{})["paused"]
                 expect(p.locator("dialog")).to_contain_text("Пауза подтверждена",timeout=7000)
-                p.locator("dialog [data-action=pause]").click()
+                p.locator("dialog [data-action=resume]").click()
                 expect(p.locator("dialog")).to_contain_text("Приостановить сбор")
                 assert not request("/api/agent/QA-01/control",agent,{})["paused"]
                 request("/api/agent/QA-01/telemetry",agent,sample())

@@ -83,7 +83,7 @@ class Store:
    # Additive migration; transaction serializes concurrent gateway/panel startup.
    with self.tx() as c:
     columns={r["name"] for r in c.execute("PRAGMA table_info(devices)")}
-    for name,typ in (("power_hint","TEXT"),("power_at","REAL"),("agent_version","TEXT"),("system_events","TEXT"),("events_at","REAL"),("diagnostic_id","TEXT"),("diagnostic_at","REAL"),("checked_at","REAL"),("paused","INTEGER DEFAULT 0"),("control_at","REAL")):
+    for name,typ in (("power_hint","TEXT"),("power_at","REAL"),("agent_version","TEXT"),("system_events","TEXT"),("events_at","REAL"),("diagnostic_id","TEXT"),("diagnostic_at","REAL"),("checked_at","REAL"),("paused","INTEGER DEFAULT 0"),("control_at","REAL"),("paired_at","REAL")):
      if name not in columns:c.execute("ALTER TABLE devices ADD COLUMN "+name+" "+typ)
  def close(self):
   with self.lock: self.db.close()
@@ -160,12 +160,20 @@ class Store:
   with self.lock:
    value=digest(token)
    return self.db.execute("SELECT 1 FROM staff WHERE token_hash=? UNION ALL SELECT 1 FROM devices WHERE token_hash=? LIMIT 1",(value,value)).fetchone() is not None
- def policy(self,id,token):
-  with self.tx() as c:
+ def policy(self,id,token,agent_paused=True):
+  with self.lock:
+   c=self.db
    self.authorize(id,token)
    d=self._device(c,id)
-   c.execute("UPDATE devices SET control_at=? WHERE id=?",(self.clock(),id))
-   return {"paused":bool(d["paused"])}
+   now=self.clock()
+   if d["paused"]:
+    if agent_paused and (d["control_at"] is None or now-d["control_at"]>=60):
+     with self.tx() as tx:
+      tx.execute("UPDATE devices SET control_at=? WHERE id=? AND paused=1 AND token_hash=?",(now,id,digest(token)))
+    return {"paused":True}
+   if d["diagnostic_id"] and now-d["diagnostic_at"]<60:
+    return {"paused":False,"diagnostic_id":d["diagnostic_id"]}
+   return {"paused":False}
  def pause(self,id,paused,actor):
   with self.tx() as c:
    d=self._device(c,id)
@@ -192,7 +200,7 @@ class Store:
    d=self._device(c,id)
    if d["kind"]!="real" or self._job(c,id) or self._loan(c,id):raise Fault(409,"Сначала завершите исправление или выдачу реального ПК")
    c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
-   c.execute("UPDATE devices SET token_hash=NULL,last_seen=NULL,paused=0,control_at=NULL,power_at=NULL,power_hint=NULL,enabled=0,agent_version=NULL,diagnostic_id=NULL,events_at=NULL,checked_at=NULL,system_events=NULL WHERE id=?",(id,))
+   c.execute("UPDATE devices SET token_hash=NULL,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,power_at=NULL,power_hint=NULL,enabled=0,agent_version=NULL,diagnostic_id=NULL,events_at=NULL,checked_at=NULL,system_events=NULL WHERE id=?",(id,))
    self._log(c,actor,"detached",id,"Доступ агента отозван")
  def post_message(self,sender,body):
   with self.tx() as c:
@@ -233,7 +241,8 @@ class Store:
    id=row["device_id"]
    if self._loan(c,id) or self._job(c,id):raise Fault(409,"Сначала завершите выдачу или исправление")
    c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
-   c.execute("UPDATE devices SET token_hash=?,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0 WHERE id=?",(digest(token),id))
+   c.execute("UPDATE devices SET token_hash=?,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0 WHERE id=?",(digest(token),id))
+   c.execute("UPDATE devices SET paired_at=? WHERE id=?",(self.clock(),id))
    self._log(c,"agent","paired",id,"Агент получил индивидуальный доступ")
    return {"device":id,"token":token,"remediation_enabled":bool(row["allow_repair"])}
  def register(self,id,label,room,actor="admin"):
@@ -248,7 +257,7 @@ class Store:
   with self.tx() as c:
    d=self._device(c,id)
    if d["kind"]!="real":raise Fault(403,"Нужен реальный агент")
-   c.execute("UPDATE devices SET token_hash=?,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0 WHERE id=?",(digest(token),id))
+   c.execute("UPDATE devices SET token_hash=?,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0 WHERE id=?",(digest(token),id))
    c.execute("UPDATE incidents SET human=1,note='Токен сменён: требуется проверка человеком' WHERE id IN (SELECT incident_id FROM jobs WHERE device_id=? AND status IN ('queued','running','verify'))",(id,))
    c.execute("UPDATE jobs SET status='cancelled',updated=?,detail='Токен устройства сменён' WHERE device_id=? AND status IN ('queued','running','verify')",(self.clock(),id))
    c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
@@ -417,7 +426,7 @@ class Store:
  def _public(self,c,d):
   state=self._state(c,d); fresh=self._fresh(d); loan=self._loan(c,d["id"])
   return {k:d[k] for k in ("id","label","room","kind","last_seen")} | {
-   "paused":bool(d["paused"]),"control_at":d["control_at"],
+   "paused":bool(d["paused"]),"control_at":d["control_at"],"paired_at":d["paired_at"],
    "pair_pending":bool(c.execute("SELECT 1 FROM enrollment WHERE device_id=? AND expires>?",(d["id"],self.clock())).fetchone()),
    "agent_version":d["agent_version"],"events_at":d["events_at"],"checked_at":d["checked_at"],
    "connected":bool(d["token_hash"]),"system_events":json.loads(d["system_events"]) if d["system_events"] else None,

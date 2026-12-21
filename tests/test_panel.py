@@ -79,6 +79,23 @@ class Panel(unittest.TestCase):
   with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
    self.assertEqual(self.post("ai/configure",{"provider":"SandBase","model":"test/model","key":self.agent["Authorization"][7:]}).status_code,422)
    conn.assert_not_called()
+ def test_midcycle_policy_only_acknowledges_actual_pause(self):
+  self.enroll();self.sample()
+  self.assertIsNotNone(self.state()["devices"][0]["paired_at"])
+  self.post("devices/QA-01/diagnose")
+  control="agent/QA-01/control"
+  check=self.post(control,{"paused":False},self.agent).json()
+  self.assertEqual(self.sample().json()["diagnostic_id"],check["diagnostic_id"])
+  self.post("devices/QA-01/pause",{"paused":True})
+  self.assertEqual(self.post(control,{"paused":False},self.agent).json(),{"paused":True})
+  self.assertIsNone(self.state()["devices"][0]["control_at"])
+  self.assertEqual(self.post(control,{"paused":True},self.agent).json(),{"paused":True})
+  self.assertIsNotNone(self.state()["devices"][0]["control_at"])
+  self.post("devices/QA-01/pause",{"paused":False})
+  self.assertEqual(self.post(control,{"paused":True},self.agent).json(),{"paused":False})
+  self.assertEqual(self.post(control,{"paused":False,"command":"extra"},self.agent).status_code,422)
+  self.post("devices/QA-01/detach")
+  self.assertEqual(self.post(control,{"paused":False},self.agent).status_code,401)
  def test_event_counters_and_check(self):
   self.enroll()
   self.assertEqual(self.sample(system_events={"raw":"unexpected"}).status_code,422)

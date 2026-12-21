@@ -199,4 +199,10 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('pointerdown',()=>{lastPointer=lastActivity=Date.now()},true);
 document.addEventListener('keydown',()=>{lastActivity=Date.now()});
-setInterval(()=>{if(!refreshed)return;if(token&&Date.now()-lastActivity>15*60*1000){lock();$('#login-error').textContent='Кабинет закрыт после 15 минут бездействия.';return}refresh(false)},3000);
+function pollDashboard(){
+ if(!refreshed)return;
+ if(token&&Date.now()-lastActivity>15*60*1000){lock();$('#login-error').textContent='Кабинет закрыт после 15 минут бездействия.';return}
+ if(!document.hidden)refresh(false)
+}
+document.addEventListener('visibilitychange',pollDashboard);
+setInterval(pollDashboard,3000);

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Header, Depends, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 from .store import Store, Fault
 from .assistant import ModelSettings
@@ -45,6 +46,8 @@ DeviceID=Annotated[str,Field(min_length=1,max_length=32,pattern=r"^[A-Z0-9][A-Z0
 SampleID=Annotated[str,Field(min_length=8,max_length=64,pattern=r"^[A-Za-z0-9_-]+$")]
 Pct=Annotated[float,Field(ge=0,le=100,allow_inf_nan=False)]
 class Body(BaseModel):model_config=ConfigDict(extra="forbid")
+class Control(Body):
+ paused:bool=Field(default=True,strict=True)
 class Registration(Body):
  pair:bool=Field(default=False,strict=True)
  allow_repair:bool=Field(default=False,strict=True)
@@ -113,6 +116,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
    store.close()
  app=FastAPI(title="LabWatch",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
  app.add_middleware(BoundedBody)
+ app.add_middleware(GZipMiddleware,minimum_size=1024,compresslevel=2)
  app.state.store=store
  app.state.models=settings
  @app.exception_handler(RequestValidationError)
@@ -172,7 +176,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  @app.post("/api/devices/{id}/rotate-token")
  def rotate_token(id:DeviceID,identity:Annotated[dict,Depends(admin)]):return {"id":id,"token":store.rotate_device(id,actor(identity))}
  @app.post("/api/agent/{id}/control")
- def control(id:DeviceID,b:Body,token:str=Depends(agent_token)):return store.policy(id,token)
+ def control(id:DeviceID,b:Control,token:str=Depends(agent_token)):return store.policy(id,token,b.paused)
  @app.post("/api/agent/{id}/telemetry")
  def telemetry(id:DeviceID,b:Telemetry,token:str=Depends(agent_token)):return store.ingest(id,token,b.model_dump())
  @app.post("/api/agent/{id}/power")

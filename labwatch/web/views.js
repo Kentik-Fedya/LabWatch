@@ -59,11 +59,11 @@ function agents(){
   return '<article class="agent-row"><div><strong>'+e(d.id)+'</strong> · '+e(d.room)+'<p class="muted small">'+(d.id!==d.label?e(d.label)+' · ':'')+version+'</p></div>'+
    '<div>'+deviceBadge(d)+'<p class="small muted">'+e(info)+'</p>'+(problem?btn('incident',e(problem.title),problem.id,'link-button'):'')+'</div>'+
    '<div class="actions">'+(d.agent_version&&d.fresh&&!d.checking?btn('diagnose','Проверить сейчас',d.id,'flat btn-sm'):'')+
-   (d.agent_version?btn('pause',d.paused?'Возобновить':'Пауза',d.id,'flat btn-sm'):'')+
+   (d.agent_version?btn(d.paused?'resume':'pause',d.paused?'Возобновить':'Пауза',d.id,'flat btn-sm'):'')+
    btn('device','Управление',d.id,'secondary btn-sm')+'</div></article>'
  }).join('');
  const search='<input id="agent-filter" aria-label="Поиск агентов" value="'+e(desk.agentQuery)+'" placeholder="ID, название или кабинет">';
  return panel('Агенты Windows','<div class="panel-body"><div class="chips">'+choices+'</div>'+
  (rows||'<p class="empty">'+(list.length?'По запросу ничего не найдено.':'Добавьте ноутбук. Установщик появится после ввода ID и кабинета.')+'</p>')+
- '<p class="note">Агент проверяет запросы раз в 10 секунд, пока ПК включён и в сети. Во сне новые замеры могут не поступать. Настройки подключения и отзыв доступа находятся в разделе «Управление».</p></div>',search)
+ '<p class="note">Версия 0.7.1 проверяет запросы каждые 5 секунд. Обычные замеры поступают раз в 10 секунд, пока ПК включён и в сети. Во сне новые замеры могут не поступать. Настройки подключения и отзыв доступа находятся в разделе «Управление».</p></div>',search)
 }
