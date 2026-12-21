@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={...uiIcons,sim:'<path d="M9 3h6m-5 0v7L4 20h16l-6-10V3M7 15h10"/>'};
 const ico=name=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(icons[name]||icons.incidents)+'</svg>';
-const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','brand'],['checkout','Выдача','checkout'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistant'],['team','Команда','team'],['sim','Тестовый стенд','sim']];
+const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','brand'],['checkout','Выдача','checkout'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistantNew'],['software','Установки','software'],['settings','Настройки','settings'],['sim','Тестовый стенд','sim']];
 const states={paused:'Пауза',ready:'Готов',issued:'Выдан',offline:'Нет связи',sleep_expected:'Сон ожидается',waking:'Пробуждается',attention:'Требует внимания',unknown:'Ожидает агента',resolved:'Устранён',human:'Передан человеку',queued:'Одобрено',running:'Исполняется',verify:'Проверяется',succeeded:'Подтверждено',failed:'Не устранён',cancelled:'Отменено'};
 try{sessionStorage.removeItem('labwatch_key')}catch{}
 for(const el of document.querySelectorAll('.brand-symbol'))el.innerHTML=ico('brand');
@@ -18,12 +18,12 @@ async function api(path,body,opts={}){
  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),path.includes('ai/')||path.includes('assistant')||path.includes('explain')?45000:20000);
  let response;try{response=await fetch(path,{signal:ctrl.signal,method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),...opts})}catch(err){throw new Error(err.name==='AbortError'?'Сервер долго отвечает. Проверьте результат перед повтором.':'Нет связи с LabWatch. Проверьте подключение.')}finally{clearTimeout(timer)}
  if(epoch!==generation||sentToken!==token)throw new Error('Сеанс завершён');
- if(response.status===401){lock();const message='Войдите с действующим ключом сотрудника';$('#login-error').textContent=message;throw new Error(message)}
+ if(response.status===401){lock();const message='Войдите с действующим личным ключом';$('#login-error').textContent=message;throw new Error(message)}
  if(!response.ok){let detail;try{detail=(await response.json()).detail}catch{detail='HTTP '+response.status}throw new Error(typeof detail==='string'?detail:'Проверьте введённые данные')}
  return response;
 }
 async function json(path,body){const epoch=generation;const value=await (await api(path,body)).json();if(epoch!==generation)throw Error('Сеанс завершён');return value}
-function lock(){generation++;resetDesk();filter='';simData={};busy=false;clearError();$('#toast').classList.add('hidden');$('#login-error').textContent='';token='';snap=null;page='overview';refreshed=false;readyResult=null;registerData={device_code:'',label:'',room:'Кабинет A'};checkoutData={device:'',borrower:'',manual_confirmed:false};returnData={device:''};hideDialog();selectedIncident=null;detailExplanation=null;$('#dialog-content').innerHTML='';$('#view').innerHTML='';$('#nav').innerHTML='';$('#subtitle').textContent='';$('#ai-side').textContent='';$('#key').value='';$('#shell').classList.add('hidden');$('#login').classList.remove('hidden')}
+function lock(){generation++;resetDesk();filter='';simData={};busy=false;clearError();$('#toast').classList.add('hidden');$('#login-error').textContent='';token='';snap=null;page='overview';refreshed=false;readyResult=null;registerData={device_code:'',label:'',room:'Кабинет A'};checkoutData={device:'',borrower:'',manual_confirmed:false};returnData={device:''};hideDialog();selectedIncident=null;detailExplanation=null;$('#dialog-content').innerHTML='';$('#view').innerHTML='';$('#nav').innerHTML='';$('#subtitle').textContent='';$('#ai-side').textContent='';$('#key').value='';$('#shell').classList.add('hidden');$('#login').classList.remove('hidden');$('#chat-tools').innerHTML='';applyTheme('blue')}
 function openShell(){$('#login').classList.add('hidden');$('#shell').classList.remove('hidden')}
 function deviceBadge(d){return badge(d.state)+(d.issued&&d.state!=='issued'?' '+badge('issued'):'')}
 function badge(s){return '<span class="badge '+e(s)+'">'+e(states[s]||s)+'</span>'}
@@ -45,7 +45,7 @@ function localReadiness(){
  return {confirmed,deficit:Math.max(0,config.required-confirmed)};
 }
 
-const isAdmin=()=>snap?.staff?.role==='admin';
+const isAdmin=()=>snap?.staff?.role==='curator';
 
 function checkout(){
  const open=snap.loans.filter(l=>l.returned==null), closed=snap.loans.filter(l=>l.returned!=null);
@@ -63,7 +63,7 @@ function readiness(){
  return panel('Требования к занятию',body);
 }
 function incidents(){let list=onlyOpen?active():snap.incidents;return panel('Инциденты',tableInc(list),'<button class="secondary btn-sm" data-action="toggle-inc">'+(onlyOpen?'Показать историю':'Только активные')+'</button>')}
-function journal(){let names={pair_requested:'Код подготовлен',paired:'Агент подключён',check_requested:'Запрошена диагностика',check_completed:'Диагностика получена',detached:'Доступ отозван',paused:'Сбор приостановлен',resumed:'Сбор возобновлён',model_changed:'Настройки ИИ',registered:'Регистрация',incident_open:'Обнаружен инцидент',incident_resolved:'Инцидент закрыт',recovery_approved:'Исправление одобрено',recovery_started:'Исправление запущено',recovery_result:'Результат агента',recovery_timeout:'Тайм-аут',escalated:'Передано человеку',checkout:'Выдача',checkout_manual:'Ручная выдача',return:'Возврат',simulation:'Сценарий',staff_issued:'Ключ сотрудника выдан',staff_revoked:'Ключ сотрудника отозван',device_token_rotated:'Токен устройства сменён',power_suspending:'Переход ко сну',power_resumed:'Пробуждение',power_telemetry_restored:'Телеметрия восстановлена',demo_seeded:'Создан стенд'};return panel('Журнал действий','<div class="table-wrap"><table><thead><tr><th>Время</th><th>Источник</th><th>Событие</th><th>Устройство</th><th>Подробности</th></tr></thead><tbody>'+snap.audit.map(a=>'<tr><td>'+dt(a.at)+'</td><td>'+e(a.actor)+'</td><td>'+e(names[a.event]||a.event)+'</td><td>'+e(a.device_id||'—')+'</td><td>'+e(a.detail)+'</td></tr>').join('')+'</tbody></table>'+(!snap.audit.length?'<div class="empty">Журнал пуст.</div>':'')+'</div>')}
+function journal(){let names={software_plan:'Заявка на установку',software_result:'Результат установки',pair_requested:'Код подготовлен',paired:'Агент подключён',check_requested:'Запрошена диагностика',check_completed:'Диагностика получена',detached:'Доступ отозван',paused:'Сбор приостановлен',resumed:'Сбор возобновлён',model_changed:'Настройки ИИ',registered:'Регистрация',incident_open:'Обнаружен инцидент',incident_resolved:'Инцидент закрыт',recovery_approved:'Исправление одобрено',recovery_started:'Исправление запущено',recovery_result:'Результат агента',recovery_timeout:'Тайм-аут',escalated:'Передано человеку',checkout:'Выдача',checkout_manual:'Ручная выдача',return:'Возврат',simulation:'Сценарий',staff_issued:'Ключ сотрудника выдан',staff_revoked:'Ключ сотрудника отозван',device_token_rotated:'Токен устройства сменён',power_suspending:'Переход ко сну',power_resumed:'Пробуждение',power_telemetry_restored:'Телеметрия восстановлена',demo_seeded:'Создан стенд'};return panel('Журнал действий','<div class="table-wrap"><table><thead><tr><th>Время</th><th>Источник</th><th>Событие</th><th>Устройство</th><th>Подробности</th></tr></thead><tbody>'+snap.audit.map(a=>'<tr><td>'+dt(a.at)+'</td><td>'+e(a.actor)+'</td><td>'+e(names[a.event]||a.event)+'</td><td>'+e(a.device_id||'—')+'</td><td>'+e(a.detail)+'</td></tr>').join('')+'</tbody></table>'+(!snap.audit.length?'<div class="empty">Журнал пуст.</div>':'')+'</div>')}
 function sim(){
  if(!snap.demo)return panel('Режим тестирования','<div class="panel-body"><p>Симулятор отключён. Перезапустите сервер в демо-режиме.</p></div>');
  const modes=[['normal','Норма'],['offline','Потеря связи'],['sleep','Переход ко сну'],['wake','Пробуждение'],['load','Устойчивый высокий CPU'],['cache','Ошибка кеша агента'],['low_battery','Низкий заряд'],['low_disk','Мало места']];
@@ -71,14 +71,23 @@ function sim(){
 }
 function render(){
  if(!snap)return;
- if((page==='sim'&&(!isAdmin()||!snap.demo))||(page==='agents'&&!isAdmin()))page='overview';
- const previousScroll=$('#nav').scrollLeft;$('#nav').innerHTML=nav.filter(([key])=>(key!=='sim'||(isAdmin()&&snap.demo))&&(key!=='agents'||isAdmin())).map(([key,title,icon])=>'<button class="nav-button '+(page===key?'active':'')+'" data-action="nav" data-page="'+key+'">'+ico(icon)+e(title)+'</button>').join('');
- $('#nav').scrollLeft=previousScroll;$('#page-title').textContent=nav.find(x=>x[0]===page)?.[1]||'Обзор';
- $('#subtitle').innerHTML=ico('person')+'<span>'+(isAdmin()?'Администратор':'Куратор')+'<small>'+e(snap.staff.id)+'</small></span>';
- $('#add-device').classList.toggle('hidden',!isAdmin()||page==='devices');
+ applyTheme(snap.theme);
+ const curator=isAdmin();
+ if(!curator&&page!=='settings')page='student';
+ if(curator&&(page==='student'||(page==='sim'&&!snap.demo)))page='overview';
+ const items=curator?nav.filter(([key])=>key!=='sim'||snap.demo):[['student','Мой ноутбук','devices'],['settings','Настройки','settings']];
+ const navEl=$('#nav'),previousScroll=navEl.scrollLeft;
+ navEl.innerHTML=items.map(([key,title,icon])=>'<button type="button" class="nav-button '+(page===key?'active':'')+'" data-action="nav" data-page="'+key+'" '+(page===key?'aria-current="page"':'')+'>'+ico(icon)+e(title)+'</button>').join('');
+ navEl.scrollLeft=previousScroll;
+ $('#page-title').textContent=items.find(x=>x[0]===page)?.[1]||'Обзор';
+ $('#subtitle').innerHTML=ico('person')+'<span>'+(curator?'Куратор':'Ученик')+'<small>'+e(snap.staff.id)+'</small></span>';
+ $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','settings','software'].includes(page));
  $('#connection-text').textContent=snap.demo?'Локальный тест':'На связи';
- $('#ai-side').textContent=snap.ai_model?'ИИ: '+snap.ai_provider+' / '+snap.ai_model:'ИИ: отключён';
- $('#view').innerHTML=({overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,team})[page]();
+ $('#ai-side').textContent=curator&&snap.ai_model?modelName(snap.ai_model):'';
+ $('#chat-tools').innerHTML=page==='assistant'?btn('dialogs',ico('history')+' История','','flat btn-sm')+btn('new-chat',ico('plus')+' Новый чат','','primary btn-sm'):'';
+ $('#shell').classList.toggle('chat-layout',page==='assistant');
+ $('#view').innerHTML=({overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,settings,software,student})[page]();
+ if(page==='assistant')positionChat();
  if(selectedIncident!==null&&$('#dialog').open)renderIncident();
 }
 function renderIncident(){
@@ -99,7 +108,7 @@ async function refresh(force=false){
   try{
    const next=await json('/api/state');if(startedToken!==token)return;
    snap=next;$('#connection-dot').classList.remove('disconnected');$('#last-refresh').textContent='Обновлено: '+new Date().toLocaleTimeString('ru-RU');
-   if(!refreshed||force||(!['assistant','team'].includes(page)&&canRefreshView())){render();refreshed=true}
+   if(!refreshed||force||(!['assistant','settings','software'].includes(page)&&canRefreshView())){render();refreshed=true}
    else if(selectedIncident!==null&&$('#dialog').open&&!busy)renderIncident();
    $('#connection-text').textContent=snap.demo?'Локальный тест':'На связи';updateDesk();openShell()
   }catch(err){
@@ -122,7 +131,7 @@ async function actionWork(fn){
 $('#login-form').addEventListener('submit',async ev=>{
  ev.preventDefault();const button=ev.target.querySelector('button');if(button.disabled)return;button.disabled=true;
  token=$('#key').value.trim();const startedToken=token;$('#login-error').textContent='';
- try{const next=await json('/api/state');if(token!==startedToken)return;snap=next;lastActivity=Date.now();$('#key').value='';openShell();render();refreshed=true}
+ try{const next=await json('/api/state');if(token!==startedToken)return;snap=next;desk.mode=snap.ai_model?'main':'local';lastActivity=Date.now();$('#key').value='';openShell();render();refreshed=true}
  catch(err){if(!token||token===startedToken){lock();$('#login-error').textContent=err.message}}
  finally{button.disabled=false}
 });
@@ -134,19 +143,19 @@ document.addEventListener('input',ev=>{
  if(t.id==='device-filter'){filter=t.value;const pos=t.selectionStart;render();$('#device-filter')?.focus();$('#device-filter')?.setSelectionRange(pos,pos)}
  if(t.form&&formKind(t.form)==='register-form')registerData=formObj(t.form);
  if(t.closest('#assistant-form')&&t.name==='question')desk.question=t.value;
- if(t.closest('#team-form'))desk.draft=t.value;
+ if(t.id==='ask-text')growText(t);
  if(t.closest('#checkout-form'))checkoutData=formObj(t.closest('form'));
  if(t.closest('#return-form'))returnData=formObj(t.closest('form'));
  if(t.closest('#readiness-form')){const v=formObj(t.closest('form'));config={room:v.room,required:Number(v.required)||1,battery:Number(v.battery)||0};readyResult=null}
 });
 document.addEventListener('change',ev=>{
  const t=ev.target;
- if(t.id==='assistant-device'){desk.device=t.value;desk.history=[];desk.question='';render();return}
- if(t.name==='external'){desk.external=t.checked;$('#assistant-form .primary').textContent=desk.external?'Спросить ИИ':'Показать сводку';return}
+ if(t.id==='assistant-device'){const draft=desk.question;newChat(t.value);desk.question=draft;render();return}
+ if(t.id==='reasoning-mode'){desk.mode=t.value;$('#privacy-tip').textContent=privacyText();return}
  if(t.id==='overview-room'){config.room=t.value;render()}
  if(t.classList.contains('sim-mode'))simData[t.dataset.id]=t.value;
 });
-const extraForms=new Set(['model-form','pair-form','assistant-form','team-form','member-form']);
+const extraForms=new Set(['model-form','pair-form','assistant-form','member-form']);
 const workflowForms=new Set(['register-form','checkout-form','return-form','readiness-form',...extraForms]);
 function submitWorkflow(f){
  if(!f||!workflowForms.has(formKind(f))||busy||!token||!f.reportValidity())return;
@@ -171,6 +180,7 @@ document.addEventListener('submit',ev=>{
  ev.preventDefault();return submitWorkflow(f);
 },true);
 document.addEventListener('keydown',ev=>{
+ if(ev.key==='Enter'&&ev.target.id==='ask-text'&&!ev.shiftKey&&!ev.isComposing){ev.preventDefault();return submitWorkflow(ev.target.form)}
  if(ev.key!=='Enter'||ev.isComposing||!ev.target.matches?.('input:not([type=checkbox])'))return;
  const f=ev.target.closest('form');if(!f||!workflowForms.has(formKind(f)))return;
  ev.preventDefault();return submitWorkflow(f);

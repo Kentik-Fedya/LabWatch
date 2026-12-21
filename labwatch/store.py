@@ -1,3 +1,5 @@
+from . import software
+from .errors import Fault
 import json, sqlite3, threading, secrets, hashlib, hmac, time, uuid
 from contextlib import contextmanager
 
@@ -17,9 +19,6 @@ KINDS={
  "battery":("Низкий заряд","Заряд ниже базового порога 30%. Подключите устройство к питанию и дождитесь достаточного заряда.")
 }
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()
-class Fault(Exception):
- def __init__(self,status,detail): super().__init__(detail); self.status=status; self.detail=detail
-
 class Store:
  def __init__(self,path,clock=time.time):
   self.clock=clock; self.lock=threading.RLock()
@@ -71,15 +70,14 @@ class Store:
     device_id TEXT PRIMARY KEY REFERENCES devices(id), code_hash TEXT NOT NULL UNIQUE,
     expires REAL NOT NULL, allow_repair INTEGER NOT NULL DEFAULT 0
    );
-   CREATE TABLE IF NOT EXISTS team_messages(
-    id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, sender TEXT NOT NULL,
-    body TEXT NOT NULL
-   );
    CREATE TABLE IF NOT EXISTS staff(
     id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin','curator')),
     token_hash TEXT NOT NULL UNIQUE, active INTEGER NOT NULL DEFAULT 1
    );
    """)
+   from . import portal
+   portal.init(self.db)
+   software.init(self.db)
    # Additive migration; transaction serializes concurrent gateway/panel startup.
    with self.tx() as c:
     columns={r["name"] for r in c.execute("PRAGMA table_info(devices)")}
@@ -139,6 +137,7 @@ class Store:
   if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}",id) or role not in ("admin","curator") or id.lower()=="bootstrap":raise Fault(422,"Недопустимый ID или роль сотрудника")
   token=secrets.token_urlsafe(36)
   with self.tx() as c:
+   if c.execute("SELECT id FROM pupils WHERE id=? COLLATE NOCASE",(id,)).fetchone():raise Fault(409,"Этот ID принадлежит ученику")
    old=c.execute("SELECT id FROM staff WHERE id=?",(id,)).fetchone()
    if old and not rotate:raise Fault(409,"Сотрудник уже существует; используйте ротацию")
    if rotate and not old:raise Fault(404,"Сотрудник не найден")
@@ -151,15 +150,15 @@ class Store:
    if not c.execute("UPDATE staff SET active=0 WHERE id=? AND active=1",(id,)).rowcount:raise Fault(404,"Активный сотрудник не найден")
    self._log(c,"server-admin","staff_revoked",None,id)
  def list_staff(self):
-  with self.lock:return [dict(r) for r in self.db.execute("SELECT id,role,active FROM staff ORDER BY id")]
+  with self.lock:return [dict(r) for r in self.db.execute("SELECT id,'curator' AS role,active FROM staff ORDER BY id")]
  def staff_access(self,token):
   with self.lock:
-   r=self.db.execute("SELECT id,role FROM staff WHERE token_hash=? AND active=1",(digest(token),)).fetchone()
+   r=self.db.execute("SELECT id,'curator' AS role FROM staff WHERE token_hash=? AND active=1",(digest(token),)).fetchone()
    return dict(r) if r else None
  def is_internal_key(self,token):
   with self.lock:
    value=digest(token)
-   return self.db.execute("SELECT 1 FROM staff WHERE token_hash=? UNION ALL SELECT 1 FROM devices WHERE token_hash=? LIMIT 1",(value,value)).fetchone() is not None
+   return self.db.execute("SELECT 1 FROM staff WHERE token_hash=? UNION ALL SELECT 1 FROM devices WHERE token_hash=? UNION ALL SELECT 1 FROM pupils WHERE token_hash=? LIMIT 1",(value,value,value)).fetchone() is not None
  def policy(self,id,token,agent_paused=True):
   with self.lock:
    c=self.db
@@ -178,7 +177,7 @@ class Store:
   with self.tx() as c:
    d=self._device(c,id)
    if not d["agent_version"] or not d["token_hash"]:raise Fault(409,"Нужен подключённый агент v0.7 или новее")
-   if self._job(c,id):raise Fault(409,"Дождитесь окончания исправления")
+   if self._job(c,id) or software.installing(c,id):raise Fault(409,"Дождитесь завершения работы на ПК")
    if bool(d["paused"])!=paused:
     c.execute("UPDATE devices SET paused=?,last_seen=NULL,control_at=NULL,power_at=NULL,power_hint=NULL,diagnostic_id=NULL,high_count=0,low_count=0 WHERE id=?",(paused,id))
     self._resolve(c,id,"offline")
@@ -198,21 +197,11 @@ class Store:
  def detach(self,id,actor):
   with self.tx() as c:
    d=self._device(c,id)
-   if d["kind"]!="real" or self._job(c,id) or self._loan(c,id):raise Fault(409,"Сначала завершите исправление или выдачу реального ПК")
+   if d["kind"]!="real" or self._job(c,id) or self._loan(c,id) or software.installing(c,id):raise Fault(409,"Сначала завершите исправление или выдачу реального ПК")
+   c.execute("UPDATE software_jobs SET state='cancelled',changed=? WHERE device=? AND state IN ('waiting','manual')",(self.clock(),id))
    c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
    c.execute("UPDATE devices SET token_hash=NULL,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,power_at=NULL,power_hint=NULL,enabled=0,agent_version=NULL,diagnostic_id=NULL,events_at=NULL,checked_at=NULL,system_events=NULL WHERE id=?",(id,))
    self._log(c,actor,"detached",id,"Доступ агента отозван")
- def post_message(self,sender,body):
-  with self.tx() as c:
-   now=self.clock()
-   if c.execute("SELECT COUNT(*) FROM team_messages WHERE sender=? AND at>?",(sender,now-30)).fetchone()[0]>=12:
-    raise Fault(429,"Слишком много сообщений. Подождите полминуты.")
-   msg=c.execute("INSERT INTO team_messages(at,sender,body) VALUES(?,?,?)",(now,sender,body))
-   c.execute("DELETE FROM team_messages WHERE id NOT IN (SELECT id FROM team_messages ORDER BY id DESC LIMIT 200)")
-   return {"id":msg.lastrowid,"at":now,"sender":sender,"body":body}
- def messages(self):
-  with self.lock:
-   return [dict(r) for r in self.db.execute("SELECT * FROM team_messages WHERE at>=? ORDER BY id DESC LIMIT 100",(self.clock()-7*86400,))][::-1]
  def begin_pair(self,id,actor,allow_repair=False,*,new=None):
   code="LW-"+secrets.token_urlsafe(24)
   expires=self.clock()+600
@@ -224,7 +213,7 @@ class Store:
     self._log(c,actor,"registered",id,"Устройство ожидает первого подключения")
    d=self._device(c,id)
    if d["kind"]!="real":raise Fault(403,"Нужен реальный агент")
-   if self._loan(c,id) or self._job(c,id):raise Fault(409,"Сначала завершите выдачу или исправление")
+   if self._loan(c,id) or self._job(c,id) or software.installing(c,id):raise Fault(409,"Сначала завершите выдачу или работу с ПК")
    c.execute("INSERT OR REPLACE INTO enrollment(device_id,code_hash,expires,allow_repair) VALUES(?,?,?,?)",(id,digest(code),expires,int(allow_repair)))
    self._log(c,actor,"pair_requested",id,"Код на 10 минут")
   return {"id":id,"pair_code":code,"expires":expires}
@@ -239,7 +228,8 @@ class Store:
   with self.tx() as c:
    row=self._get_pair(c,code)
    id=row["device_id"]
-   if self._loan(c,id) or self._job(c,id):raise Fault(409,"Сначала завершите выдачу или исправление")
+   if self._loan(c,id) or self._job(c,id) or software.installing(c,id):raise Fault(409,"Сначала завершите выдачу или работу с ПК")
+   c.execute("UPDATE software_jobs SET state='cancelled',changed=? WHERE device=? AND state IN ('waiting','manual')",(self.clock(),id))
    c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
    c.execute("UPDATE devices SET token_hash=?,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0 WHERE id=?",(digest(token),id))
    c.execute("UPDATE devices SET paired_at=? WHERE id=?",(self.clock(),id))
@@ -260,6 +250,7 @@ class Store:
    c.execute("UPDATE devices SET token_hash=?,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0 WHERE id=?",(digest(token),id))
    c.execute("UPDATE incidents SET human=1,note='Токен сменён: требуется проверка человеком' WHERE id IN (SELECT incident_id FROM jobs WHERE device_id=? AND status IN ('queued','running','verify'))",(id,))
    c.execute("UPDATE jobs SET status='cancelled',updated=?,detail='Токен устройства сменён' WHERE device_id=? AND status IN ('queued','running','verify')",(self.clock(),id))
+   c.execute("UPDATE software_jobs SET state='cancelled',changed=? WHERE device=? AND state IN ('waiting','manual')",(self.clock(),id))
    c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
    self._log(c,actor,"device_token_rotated",id,"Старый токен отозван")
   return token
@@ -284,6 +275,7 @@ class Store:
    c.execute("UPDATE jobs SET status='cancelled',updated=?,detail='Условие больше не наблюдается' WHERE incident_id=? AND status IN ('queued','running')",(self.clock(),inc["id"]))
    self._log(c,"system","incident_resolved",id,KINDS[kind][0])
  def _expire(self,c):
+  c.execute("UPDATE software_jobs SET state='unconfirmed' WHERE state='running' AND changed<?",(self.clock()-3600,))
   now=self.clock()
   expired=c.execute("SELECT * FROM jobs WHERE status IN ('queued','running','verify') AND deadline<=?",(now,)).fetchall()
   for j in expired:
@@ -369,7 +361,7 @@ class Store:
    if i["kind"]!="cache" or i["human"]:raise Fault(409,"Исправление не разрешено, нужна ручная проверка")
    if not self._fresh(d) or not d["enabled"]:raise Fault(409,"Агент не готов к согласованному исправлению")
    if self._loan(c,d["id"]):raise Fault(409,"Ноутбук выдан: сначала верните его")
-   if self._job(c,d["id"]):raise Fault(409,"Уже есть активная задача")
+   if self._job(c,d["id"]) or software.installing(c,d["id"]):raise Fault(409,"Уже есть активная задача")
    j=uuid.uuid4().hex; now=self.clock()
    c.execute("INSERT INTO jobs(id,incident_id,device_id,action,status,created,deadline,updated) VALUES(?,?,?,?,?,?,?,?)",(j,inc_id,d["id"],ACTION,"queued",now,now+JOB_TTL,now))
    self._log(c,actor,"recovery_approved",d["id"],ACTION)
@@ -389,6 +381,7 @@ class Store:
    d=self._device(c,id); self._expire(c)
    if self._loan(c,id):raise Fault(409,"Ноутбук уже выдан")
    if self._job(c,id):raise Fault(409,"Выполняется исправление")
+   if software.installing(c,id):raise Fault(409,"Идёт установка приложения")
    reason=self._readiness_reason(c,d)
    if reason and not manual_confirmed:raise Fault(409,"Выдача не подтверждена: "+reason+". Если ноутбук фактически выдан, отметьте ручную проверку.")
    c.execute("INSERT INTO loans(device_id,borrower,opened) VALUES(?,?,?)",(id,borrower,self.clock()))
@@ -402,6 +395,7 @@ class Store:
  def _readiness_reason(self,c,d):
   if self._loan(c,d["id"]):return "Ноутбук уже выдан"
   if d["paused"]:return "Мониторинг приостановлен администратором"
+  if software.installing(c,d["id"]):return "Идёт установка приложения"
   if self._job(c,d["id"]):return "Выполняется согласованное исправление"
   power=self._power_state(d)
   if power=="sleep_expected":return "Ноутбук сообщил о переходе ко сну; свежих измерений нет"
@@ -524,6 +518,10 @@ class Store:
  def prune(self):
   with self.tx() as c:
    c.execute("DELETE FROM enrollment WHERE expires<=?",(self.clock(),))
-   c.execute("DELETE FROM team_messages WHERE at<?",(self.clock()-7*86400,))
+   software.expire(c,self.clock())
+   c.execute("DELETE FROM conversations WHERE updated<=?",(self.clock()-7*86400,))
+   # Existing installations retain the original seven-day retention for old posts.
+   if c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='team_messages'").fetchone():
+    c.execute("DELETE FROM team_messages WHERE at<?",(self.clock()-7*86400,))
    c.execute("DELETE FROM samples WHERE at<?",(self.clock()-7*86400,))
    c.execute("DELETE FROM power_events WHERE at<?",(self.clock()-7*86400,))

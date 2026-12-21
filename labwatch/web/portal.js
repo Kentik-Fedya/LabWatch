@@ -1,0 +1,230 @@
+'use strict';
+const themes={blue:'Синяя',pink:'Розовая',green:'Зелёная'};
+function applyTheme(v){
+ const name=Object.hasOwn(themes,v)?v:'blue';
+ if(document.documentElement)document.documentElement.dataset.theme=name;
+}
+function modelName(id){
+ return ({'deepseek-v4-flash':'DeepSeek V4 Flash','deepseek-v4-pro':'DeepSeek V4 Pro','deepseek-v3.2':'DeepSeek V3.2'})[String(id).split('/').pop()]||id||'Сводка LabWatch'
+}
+function student(){
+ return panel('Мои выдачи','<div class="panel-body">'+(snap.loans.length?snap.loans.map(l=>'<div class="account-row"><div>'+ico('devices')+' <strong>'+e(l.device_id)+'</strong><p>Выдан '+dt(l.opened)+'</p></div>'+badge('issued')+'</div>').join(''):'<p>Сейчас за вами нет ноутбуков.</p>')+'<p class="note">Получить или вернуть ноутбук можно у куратора. При неполадке назовите ему номер устройства.</p></div>')
+}
+function aiSettings(){
+ return actionWork(async()=>{
+  const {providers}=await json('/api/ai/providers');
+  const current=snap.ai_provider||'SandBase';
+  const options=providers.map(p=>'<option value="'+e(p.name)+'" data-model="'+e(p.suggested)+'" '+(p.name===current?'selected':'')+'>'+e(p.name)+'</option>').join('');
+  const main=snap.ai_model||providers.find(x=>x.name===current)?.suggested||'';
+  const defaults=name=>name==='SandBase'?['deepseek/deepseek-v3.2','deepseek/deepseek-v4-pro']:name==='DeepSeek'?['deepseek-v4-pro','']:['',''];
+  const ops=snap.ai_model?snap.operators:defaults(current);
+  showDialog(dlgTop('Модели и ключ API')+'<form id="model-form" class="stack" autocomplete="off">'+
+   '<label>Провайдер<select name="provider" id="provider">'+options+'</select></label>'+
+   '<label>Основная модель<input name="model" required maxlength="200" value="'+e(main)+'" placeholder="ID из каталога"></label>'+
+   '<div class="form-row">'+[0,1].map(i=>'<label>Консультант '+(i+1)+'<input name="op'+(i+1)+'" maxlength="200" value="'+e(ops?.[i])+'" placeholder="Необязательно"></label>').join('')+'</div>'+
+   '<p class="small muted">Введите ID из каталога выбранного провайдера. Основная модель собирает ответы в одном диалоге. Чтобы убрать консультанта, очистите его поле.</p>'+
+   '<label>Ключ API<input type="password" name="api_secret" autocomplete="new-password" minlength="8" maxlength="2048" placeholder="'+(snap.ai_model?'Оставить текущий ключ':'Вставьте новый ключ')+'" '+(snap.ai_model?'':'required')+'></label>'+
+   '<p class="small muted">Проверка отправит по одному короткому запросу каждой модели без данных ПК. Возможна плата. Новый ключ сохранится на сервере после успешной проверки.</p>'+
+   '<button class="primary">Проверить и сохранить</button></form>'+
+   (snap.ai_model?'<div class="actions">'+btn('ai-check','Проверить подключение')+btn('ai-off','Отключить ИИ','','danger')+'</div>':'')+modalMsg);
+  $('#provider').onchange=ev=>{
+   const f=ev.target.form;const name=ev.target.value;const same=name===snap.ai_provider;
+   f.elements.model.value=same?snap.ai_model:ev.target.selectedOptions[0].dataset.model;
+   const opts=same?snap.operators:defaults(name);
+   f.elements.op1.value=opts?.[0]||'';f.elements.op2.value=opts?.[1]||'';
+   f.elements.api_secret.required=!same;f.elements.api_secret.value='';
+   f.elements.api_secret.placeholder=same?'Оставить текущий ключ':'Ключ выбранного провайдера'
+  }
+ })
+}
+async function loadPane(section){
+ if(!isAdmin()||page!==section)return;
+ const current=desk,seq=++current.seq;
+ try{
+  const result=await json(section==='settings'?'/api/accounts':'/api/software');
+  if(current!==desk||page!==section||seq!==desk.seq)return;
+  if(section==='settings'){
+   desk.members=result.members;
+   if($('#members'))$('#members').innerHTML=accountRows()
+  }else{
+   if(JSON.stringify(desk.jobs)!==JSON.stringify(result.jobs)||!desk.catalog.length){
+    desk.jobs=result.jobs;desk.catalog=result.catalog;
+    $('#view').innerHTML=software()
+   }
+  }
+ }catch(err){if(current===desk&&page===section)notify(err.message,true)}
+}
+function accountRows(){
+ if(!desk.members)return '<p class="muted">Получаю список…</p>';
+ return desk.members.map(m=>{
+  const root=['railway-admin','bootstrap'].includes(m.id);
+  const own=m.id===snap.staff.id;
+  const control=own?'Ваш ключ':root?'Ключ школы':'';
+  return '<div class="account-row"><div><strong>'+e(m.id)+'</strong><p class="muted small">'+(m.role==='student'?'Ученик':'Куратор')+(!m.active?' · Доступ отозван':'')+'</p></div>'+
+   (control?'<span class="muted small">'+control+'</span>':'<div>'+btn('rotate-account','Новый ключ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>')+'</div>'
+ }).join('')
+}
+function showKey(r){
+ showDialog(dlgTop('Личный ключ · '+r.id)+'<p>'+(r.role==='student'?'Ученику будут видны только его выдачи.':'Куратор сможет управлять всеми устройствами и доступом.')+' Скопируйте ключ сейчас и передайте лично. Повторно он не отображается.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg)
+}
+function settings(){
+ const colors=Object.entries(themes).map(([v,title])=>'<button class="swatch swatch-'+v+'" type="button" data-action="theme" data-id="'+v+'" aria-pressed="'+(v===snap.theme)+'"><span></span>'+title+'</button>').join('');
+ const style=panel('Оформление','<div class="panel-body"><p class="muted">Тема сохраняется для вашего аккаунта.</p><div class="swatches">'+colors+'</div></div>');
+ if(!isAdmin())return style;
+ const ai=panel('Модели','<div class="panel-body"><div class="account-row"><div><p class="muted small">Основная модель</p><strong>'+e(modelName(snap.ai_model))+'</strong></div><span class="muted">'+e(snap.ai_provider||'Без API')+'</span></div>'+
+  (snap.operators||[]).map((id,i)=>'<div class="account-row"><span>Консультант '+(i+1)+'</span><strong>'+e(modelName(id))+'</strong></div>').join('')+
+  '<p class="small muted">'+(snap.ai_origin==='locked'?'Ключ недоступен. Добавьте его заново.':snap.ai_checked_at?'Последняя проверка · '+dt(snap.ai_checked_at):'Проверьте доступность моделей в настройках.')+'</p>'+
+  (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить модели')+'</div>':'')+'</div>');
+ const people=panel('Доступ','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Роль<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option></select></label><label>Личный ID<input name="username" maxlength="32" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="U-021"></label></div>'+
+ '<p class="muted small">ID ученика должен совпадать с кодом получателя при выдаче. Куратор управляет всеми ПК, ключами и настройками.</p><button class="primary">Создать доступ</button></form><div id="members">'+accountRows()+'</div></div>');
+ return '<div class="preferences"><div>'+style+ai+'</div>'+people+'</div>'
+}
+function software(){
+ const status={waiting:'Ждёт на ПК',manual:'Вручную',running:'Устанавливается',finished:'WinGet завершён',verified:'Проверено',cancelled:'Отменено',expired:'Срок истёк',unconfirmed:'Нет результата',declined:'Отклонено',failed:'Ошибка установки'};
+ const rows=(desk.jobs||[]).map(j=>'<div class="account-row"><div><strong>'+e(j.label)+'</strong> · '+e(j.device)+'<p class="small muted">'+dt(j.changed)+' · '+e(j.owner)+'</p></div><div><span class="job-state">'+e(status[j.state])+'</span>'+
+ (['waiting','manual','failed','finished','unconfirmed'].includes(j.state)?btn('verify-app','Проверено',j.id,'flat btn-sm'):'')+(['manual','waiting','failed'].includes(j.state)?btn('cancel-app','Отменить',j.id,'link-button btn-sm'):'')+'</div></div>').join('');
+ return panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите помощнику, например «Установи VS Code на PC-01» или «Установи Python на все ПК». Проверьте перечень устройств и подтвердите заявку.</p>'+
+ '<p>На ноутбуке откройте установленный LabWatch.exe из папки Program Files → LabWatchHealth от имени администратора. Подтвердите выбранную программу. Нужен агент 0.8 и WinGet.</p>'+
+ '<p class="muted">Каталог · '+e(desk.catalog.join(' · ')||'Загружается…')+'. Прочие программы IT устанавливает вручную. Заявки действуют 24 часа.</p></div>',btn('start-app','Создать заявку','','primary'))+
+ panel('Заявки','<div class="panel-body">'+(rows||'<p class="muted">'+(desk.jobs?'Пока нет заявок.':'Загружаю…')+'</p>')+'</div>',btn('refresh-apps','Обновить','','flat btn-sm'))
+}
+function newChat(device=''){
+ desk.turn++;desk.thread=null;desk.history=[];desk.device=device;desk.question='';desk.pending='';desk.aiWait=false;
+ if(!['local','main'].includes(desk.mode))desk.mode='main'
+}
+function privacyText(){
+ if(!snap.ai_model||desk.mode==='local')return 'Сводка по данным LabWatch без внешнего запроса.';
+ const n=desk.mode==='main'?1:desk.mode==='all'?1+(snap.operators||[]).length:2;
+ return (n===1?'1 запрос':n+' запроса')+' через '+snap.ai_provider+'. Могут списаться средства. Передаются вопрос, до трёх последних реплик каждой стороны и показатели ПК. Не вводите личные данные.'
+}
+function assistant(){
+ const ops=snap.operators||[],selected=desk.device;
+ const targets='<option value="">Все ПК</option>'+snap.devices.map(d=>'<option value="'+e(d.id)+'" '+(selected===d.id?'selected':'')+'>'+e(d.id)+' · '+e(d.room)+'</option>').join('');
+ const models=snap.ai_model?[['main',modelName(snap.ai_model)],...ops.map((id,i)=>[i?'second':'first','+ '+modelName(id)]),...(ops.length>1?[['all','Обе консультации']]:[])]:[];
+ models.push(['local','Без ИИ']);
+ if(!models.some(x=>x[0]===desk.mode))desk.mode=snap.ai_model?'main':'local';
+ const modelChoices=models.map(([key,title])=>'<option value="'+key+'" '+(key===desk.mode?'selected':'')+'>'+e(title)+'</option>').join('');
+ const intro='<div class="chat-welcome"><div class="chat-mark">'+ico('brand')+'</div><h2>'+(selected?'Разберёмся с '+e(selected):'Что проверить?')+'</h2>'+
+ '<p class="muted">'+(selected?'Показатели и события выбранного ноутбука':'Можно выбрать ноутбук или задать вопрос обо всём кабинете.')+'</p><div class="prompts">'+
+ (selected?['Покажи ошибки '+selected,'Проверь '+selected,'Установи VS Code на '+selected]:['Какие ноутбуки готовы к выдаче?','Где сейчас не хватает памяти?','Установи VS Code на все ПК']).map((q,i)=>btn('suggest',ico(['devices','brand','software'][i])+'<span>'+e(q)+'</span>'+ico('right'),q,'suggestion')).join('')+'</div></div>';
+ const thread=desk.history.map(turnHtml).join('');
+ return '<section class="conversation"><header class="context-bar"><div>'+ico('devices')+'<select id="assistant-device" aria-label="Контекст диалога" '+(desk.aiWait?'disabled':'')+'>'+targets+'</select></div>'+
+ (selected?btn('device','Карточка ПК',selected,'link-button btn-sm'):'')+
+ '<span class="conversation-name">'+e(desk.history[0]?.q||'Новый диалог')+'</span>'+(snap.ai_editable?btn('ai-settings',ico('settings')+' Модели','','link-button btn-sm'):'')+'</header>'+
+ '<div id="answers" role="log" aria-live="polite"><div class="chat-column">'+(thread||desk.aiWait?thread:intro)+
+ (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+ico('brand')+' '+(desk.mode==='main'||desk.mode==='local'?'Готовлю ответ…':'Собираю мнения моделей…')+'</div>':'')+'</div></div>'+
+ '<div class="composer-area"><form id="assistant-form" class="composer"><textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="800" rows="2" placeholder="Задайте вопрос или опишите задачу…" required>'+e(desk.question)+'</textarea><div>'+
+ '<select aria-label="Режим ответа" id="reasoning-mode" '+(desk.aiWait?'disabled':'')+'>'+modelChoices+'</select><span class="hint">Shift + Enter для переноса</span>'+
+ '<button type="submit" class="primary send" aria-label="Отправить" '+(desk.aiWait?'disabled':'')+'>'+ico('send')+'</button></div></form>'+
+ '<p class="small muted" id="privacy-tip">'+e(privacyText())+'</p></div></section>'
+}
+function answerText(t){
+ return e(t).replace(/\*\*([^*\n]{1,250})\*\*/g,'<strong>$1</strong>').replace(/\x60([^\x60\n]{1,230})\x60/g,'<code>$1</code>')
+}
+function checkStatus(id){
+ const d=snap.devices.find(v=>v.id===id);
+ if(!d)return '';
+ if(d.checking)return 'Жду ответ от '+id+'…';
+ if(d.check_timeout)return 'Нет ответа за минуту. Проверьте питание и сеть.';
+ if(!d.fresh||!d.checked_at)return 'Свежие показатели пока недоступны.';
+ const logs=d.system_events||{};
+ return 'Замер '+dt(d.checked_at)+' · CPU '+Math.round(d.cpu)+'% · RAM '+Math.round(d.ram)+'% · Диск '+Math.round(d.disk)+'%\nЗа 24 часа · сбои питания '+(logs.restarts??'—')+', диска '+(logs.disk??'—')+', приложений '+(logs.crashes??'—')
+}
+function refreshChecks(){
+ for(const el of document.querySelectorAll('[data-check]')){
+  const txt=checkStatus(el.dataset.check);if(txt!==el.textContent)el.textContent=txt
+ }
+}
+function turnHtml(m,i){
+ const opinions=(m.opinions||[]).map(o=>'<details class="opinion"><summary>'+e(modelName(o.model))+(o.ok?'':' · нет ответа')+'</summary><div>'+answerText(o.text)+'</div></details>').join('');
+ const p=m.plan;
+ const plan=p?'<div class="work-plan"><strong>'+e(p.app)+' · '+p.targets.length+' ПК</strong><p>'+e(p.targets.join(', '))+'</p>'+
+ (p.excluded.length?'<p class="muted small">Исключены · '+e(p.excluded.join(', '))+'</p>':'')+
+ '<div class="actions">'+(!m.confirmed&&p.expires>snap.now?btn('approve-app','Подтвердить заявку',p.id,'primary btn-sm'):'<span class="muted small">'+(m.confirmed?'Заявка создана':'Срок плана истёк или он уже отправлен')+'</span>')+btn('open-jobs','К установкам','','link-button btn-sm')+'</div></div>':'';
+ const d=m.device||m.check;
+ return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+ico('brand')+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
+ '<div class="bot-text" id="answer-'+i+'">'+answerText(m.text)+'</div>'+opinions+plan+
+ (m.check?'<p class="check-status" data-check="'+e(m.check)+'">'+e(checkStatus(m.check))+'</p>':'')+
+ (m.reason?'<p class="note">'+e(m.reason)+'</p>':'')+
+ '<div class="answer-tools">'+btn('copy',ico('copy')+' Копировать','answer-'+i,'link-button btn-sm')+
+ (d?btn('device','Открыть '+e(d),d,'link-button btn-sm'):'')+
+ (m.incidents||[]).map(id=>btn('incident','Инцидент №'+id,id,'flat btn-sm')).join('')+'</div></article>'
+}
+function positionChat(){
+ const log=$('#answers');if(!log)return;
+ log.scrollTop=log.scrollHeight;
+ growText($('#ask-text'))
+}
+function growText(el){
+ if(!el)return;
+ el.style.height='auto';el.style.height=Math.min(170,Math.max(58,el.scrollHeight))+'px'
+}
+async function sendChat(q){
+ if(!q||desk.aiWait)return;
+ const current=desk,seq=++current.turn;
+ const req={device_id:desk.device||null,text:q,external:!!snap.ai_model&&desk.mode!=='local',
+  advisers:desk.mode==='local'?'main':desk.mode,thread_id:desk.thread,remember:!!snap.ai_editable};
+ if(!req.remember)req.history=desk.history.slice(-3).filter(m=>m.ai).map(m=>m.q);
+ desk.question='';desk.pending=q;desk.aiWait=true;clearError();render();
+ try{
+  const result=await json('/api/assistant',req);
+  if(current!==desk||seq!==desk.turn)return;
+  desk.thread=result.thread_id||null;desk.history.push({...result,q});desk.history=desk.history.slice(-20);
+  if(result.check)await refresh(false)
+ }catch(err){
+  if(current===desk&&seq===desk.turn){desk.question=desk.question||q;notify(err.message,true)}
+ }finally{
+  if(current===desk&&seq===desk.turn){
+   desk.aiWait=false;desk.pending='';
+   if(page==='assistant'){render();if(window.innerWidth>800)$('#ask-text')?.focus()}
+  }
+ }
+}
+async function dialogList(){
+ const ctx=desk;
+ const {dialogs}=await json('/api/dialogs');
+ if(ctx!==desk||page!=='assistant')return;
+ showDialog(dlgTop('История диалогов')+'<p class="muted small">Только для вашего аккаунта. До 20 диалогов за 7 дней, по 20 вопросов в каждом.</p>'+
+ (dialogs.map(t=>'<div class="account-row"><div>'+btn('open-chat',e(t.title),t.id,'link-button')+'<p class="muted small">'+dt(t.updated)+' · '+e(t.device||'Все ПК')+'</p></div>'+btn('delete-chat',ico('trash')+' Удалить',t.id,'flat btn-sm')+'</div>').join('')||'<p class="empty">Сохранённых диалогов нет.</p>')+modalMsg)
+}
+function handlePortal(a,id,t){
+ if(a==='new-chat'){newChat(desk.device);render();$('#ask-text').focus();return true}
+ if(a==='suggest'){desk.question=$('#ask-text').value=id;growText($('#ask-text'));$('#ask-text').focus();return true}
+ if(a==='open-jobs'){go('software');return true}
+ if(a==='start-app'){newChat();desk.question='Установи ';go('assistant');$('#ask-text').focus();return true}
+ if(a==='refresh-apps'){loadPane('software');return true}
+ if(!['dialogs','open-chat','delete-chat','theme','revoke-account','rotate-account','approve-app','verify-app','cancel-app'].includes(a))return false;
+ actionWork(async()=>{
+  if(a==='theme'){
+   const r=await json('/api/preferences',{theme:id});snap.theme=r.theme;applyTheme(r.theme);notify('Тема сохранена');return
+  }
+  if(a==='dialogs'){await dialogList();return}
+  if(a==='open-chat'){
+   const thread=await json('/api/dialogs/'+id);
+   hideDialog();newChat(thread.device||'');desk.thread=thread.id;desk.history=thread.turns;
+   if(page==='assistant')render();return
+  }
+  if(a==='delete-chat'){
+   if(!confirm('Удалить этот диалог из вашей истории?'))return;
+   await json('/api/dialogs/'+id+'/delete',{});
+   if(desk.thread===id)newChat();
+   await dialogList();return
+  }
+  if(a==='revoke-account'||a==='rotate-account'){
+   const rotate=a==='rotate-account';
+   if(!confirm((rotate?'Выдать новый ключ для ':'Отозвать доступ для ')+id+'? Прежний ключ перестанет действовать.'))return;
+   const r=await json('/api/accounts/'+encodeURIComponent(id)+'/'+(rotate?'rotate':'revoke'),{});
+   if(rotate)showKey(r);else notify('Доступ отозван');
+   await loadPane('settings');return
+  }
+  if(a==='approve-app'){
+   const result=await json('/api/software/'+id+'/confirm',{});
+   const row=desk.history.find(m=>m.plan?.id===id);if(row)row.confirmed=true;
+   notify('Заявка создана · '+result.count+' ПК');return
+  }
+  if(a==='verify-app'&&!confirm('Вы проверили установку приложения на этом ПК?'))return;
+  await json('/api/software/'+id+'/decision',{decision:a==='verify-app'?'verified':'cancelled'});
+  await loadPane('software');notify('Заявка обновлена')
+ });
+ return true
+}

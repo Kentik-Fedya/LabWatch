@@ -13,7 +13,7 @@ def main():
  staff_ops.add_argument("--list-staff",action="store_true")
  staff_ops.add_argument("--rotate-device",metavar="ID")
  staff_ops.add_argument("--show-admin-key",action="store_true",help="display local bootstrap key and exit")
- p.add_argument("--role",choices=("admin","curator"),default="curator")
+ p.add_argument("--role",choices=("curator","admin"),default="curator")
  p.add_argument("--port",type=int,default=8000)
  p.add_argument("--host",default="127.0.0.1")
  p.add_argument("--tls-cert");p.add_argument("--tls-key")
@@ -77,7 +77,7 @@ def main():
   if a.configure_ai:raise SystemExit("Настройка отменена или недействительна. Повторите --configure-ai.")
   raise SystemExit("Настройки ИИ не прочитаны. Выполните --configure-ai или --no-ai.")
  token=None
- if not demo and a.show_admin_key:p.error("Real pilot has no shared bootstrap key. Create a named admin via --no-demo --create-staff ID --role admin.")
+ if not demo and a.show_admin_key:p.error("Real pilot has no shared bootstrap key. Create a named curator via --no-demo --create-staff ID --role curator.")
  if demo:
   key_path=a.data_dir/"demo-admin.key"
   if key_path.is_symlink():raise SystemExit("Unsafe demo key path")
@@ -100,7 +100,7 @@ def main():
  print("ИИ: "+(ai_config.provider+" / "+ai_config.model+" (только по кнопке)" if ai_config else "отключён"),flush=True)
  print("URL:",url,flush=True)
  if demo:print("Demo admin key:",token,flush=True)
- else:print("Staff keys only. Create: start.py --no-demo --create-staff NAME --role admin (keep private).",flush=True)
+ else:print("Staff keys only. Create: start.py --no-demo --create-staff NAME --role curator (keep private).",flush=True)
  print("Ctrl+C to stop.",flush=True)
  if not a.no_browser and loopback:threading.Timer(1.2,lambda:webbrowser.open(url)).start()
  uvicorn.run(app,host=a.host,port=a.port,ssl_certfile=a.tls_cert,ssl_keyfile=a.tls_key,access_log=False,limit_concurrency=100,timeout_keep_alive=5)

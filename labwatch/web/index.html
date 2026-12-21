@@ -3,25 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#fde7f0">
+<meta name="theme-color" content="#f4f7fb">
 <title>LabWatch — школьная техника</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css?v=071">
-<script defer src="/static/views.js?v=071"></script>
-<script defer src="/static/workspace.js?v=071"></script>
-<script defer src="/static/app.js?v=071"></script>
+<link rel="stylesheet" href="/static/style.css?v=080">
+<script defer src="/static/views.js?v=080"></script>
+<script defer src="/static/workspace.js?v=080"></script>
+<link rel="stylesheet" href="/static/portal.css?v=080">
+<script defer src="/static/portal.js?v=080"></script>
+<script defer src="/static/app.js?v=080"></script>
 </head>
 <body>
 <div id="login" class="login-view">
  <div class="login-box">
   <div class="brand"><span class="brand-symbol"></span>LabWatch</div>
   <h1>Вход в кабинет</h1>
+  <p class="muted">Управление учебной техникой</p>
   <form id="login-form">
-   <label>Ключ сотрудника<input id="key" type="password" required autocomplete="off" placeholder="Вставьте ключ доступа"></label>
+   <label>Личный ключ<input id="key" type="password" required autocomplete="off" placeholder="Вставьте свой ключ"></label>
    <button class="primary" type="submit">Войти</button>
    <div id="login-error" class="form-error" role="alert"></div>
   </form>
-  <details><summary>Где взять ключ?</summary><p>Администратор найдёт <code>LABWATCH_ADMIN_KEY</code> в Railway → LabWatch → Variables. Куратору нужен личный ключ от администратора.</p><p>Подключайте учебный ПК через установщик. Входить на нём в кабинет не нужно.</p></details>
+  <details><summary>Где взять ключ?</summary><p>Личный ключ выдаёт куратор. Первый ключ школы хранится в Railway → Variables → <code>LABWATCH_ADMIN_KEY</code>.</p><p>Подключайте учебный ПК через установщик. Не вводите ключ куратора в установщик.</p></details>
  </div>
 </div>
 <div class="shell hidden" id="shell">
@@ -32,14 +35,14 @@
  </aside>
  <main class="main">
   <header class="topbar"><h1 id="page-title">Обзор</h1>
-   <div class="top-actions">
+   <div class="top-actions"><div id="chat-tools"></div>
     <div class="connection"><span id="connection-dot"></span><span id="connection-text">На связи</span></div>
     <button class="primary hidden" id="add-device" type="button" data-action="new-device">Добавить устройство</button>
    </div>
   </header>
   <div id="error" class="error-box hidden" role="alert"></div><div id="toast" class="toast hidden" role="status"></div>
   <div id="view"></div>
-  <footer><span id="last-refresh"></span><span id="ai-side"></span><span>LabWatch 0.7.1</span></footer>
+  <footer><span id="last-refresh"></span><span id="ai-side"></span><span>LabWatch 0.8</span></footer>
  </main>
 </div>
 <dialog id="dialog" class="dialog" aria-labelledby="modal-heading"><div id="dialog-content"></div></dialog>

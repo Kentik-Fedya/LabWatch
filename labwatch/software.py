@@ -1,0 +1,158 @@
+"""Curator requests are work orders. The monitoring service never starts installers."""
+import re, uuid, json
+from typing import Annotated,Literal
+from fastapi import Depends
+from pydantic import BaseModel, ConfigDict, Field
+from .errors import Fault
+
+PACKAGES={
+    "vscode":("Visual Studio Code",("vs code","vscode","visual studio code","вс код","вскод")),
+    "python":("Python 3.13",("python","python 3.13","питон","пайтон")),
+    "7zip":("7-Zip",("7zip","7 zip","7-zip")),
+    "git":("Git",("git","гит")),
+    "vlc":("VLC",("vlc","vlc media player")),
+}
+def init(c):
+    c.executescript("""
+      CREATE TABLE IF NOT EXISTS workplans(
+       id TEXT PRIMARY KEY, owner TEXT NOT NULL, created REAL NOT NULL, code TEXT NOT NULL,
+       label TEXT NOT NULL, targets TEXT NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS software_jobs(
+       id TEXT PRIMARY KEY, plan TEXT NOT NULL REFERENCES workplans(id),
+       device TEXT NOT NULL REFERENCES devices(id), binding TEXT, state TEXT NOT NULL, changed REAL NOT NULL);
+      CREATE INDEX IF NOT EXISTS software_device ON software_jobs(device,state);
+    """)
+
+def expire(c,now):
+    c.execute("DELETE FROM workplans WHERE confirmed=0 AND created<?",(now-300,))
+    c.execute("UPDATE software_jobs SET state='expired' WHERE state IN ('waiting','manual') AND changed<?",(now-86400,))
+    c.execute("UPDATE software_jobs SET state='unconfirmed' WHERE state='running' AND changed<?",(now-3600,))
+    c.execute("DELETE FROM software_jobs WHERE changed<?",(now-30*86400,))
+    c.execute("DELETE FROM workplans WHERE created<? AND NOT EXISTS(SELECT 1 FROM software_jobs j WHERE j.plan=workplans.id)",(now-30*86400,))
+
+def installing(c,device):
+    return c.execute("SELECT 1 FROM software_jobs WHERE device=? AND state='running'",(device,)).fetchone()
+
+def eligible(c,d,store):
+    return bool(d and d["kind"]=="real" and d["token_hash"] and not d["paused"]
+                and not store._loan(c,d["id"]) and not store._job(c,d["id"]) and not installing(c,d["id"]))
+
+def preview(store,owner,q,selected):
+    match=re.fullmatch(r"(?i)(?:пожалуйста,?\s+)?(?:установи(?:ть|те)?|поставь(?:те)?|скачай(?:те)?|install)\s+(.+?)\s*[.!?]?",q.strip())
+    if not match:return None
+    chunks=re.split(r"(?i)\s+(?:на|в|всем|on)\s+",match.group(1),maxsplit=1)
+    raw=chunks[0].strip(' «»"')
+    if not re.fullmatch(r"[\w .+#-]{1,60}",raw) or raw.startswith(("-", ".")):
+        raise Fault(422,"Укажите только название программы и цель. Например, «Установи VS Code на PC-01».")
+    key=next((k for k,(_,aliases) in PACKAGES.items() if raw.casefold() in aliases),"manual")
+    label=PACKAGES[key][0] if key in PACKAGES else raw
+    target=chunks[1].strip().casefold() if len(chunks)>1 else (selected or "").casefold()
+    if not target:
+        raise Fault(422,"Выберите конкретный ПК или укажите цель в сообщении, например «на все ПК».")
+    with store.tx() as c:
+        now=store.clock(); expire(c,now)
+        devices=c.execute("SELECT * FROM devices WHERE kind='real' ORDER BY id").fetchall()
+        group=re.fullmatch(r"(?:все|всё|всех|all)(?:\s+(?:пк|ноутбуки|ноутбуках|компьютеры|устройства|компьютерах|машины|pcs))?",target)
+        if not group:
+            ids=[i.strip().upper() for i in target.split(",")]
+            room=re.sub(r"^кабинет(?:е|а)?\s+","",target)
+            if set(ids).issubset({d["id"] for d in devices}):
+                devices=[d for d in devices if d["id"] in ids]
+            elif re.match(r"^кабинет(?:е|а)?\s+",target):
+                devices=[d for d in devices if d["room"].casefold() in (room,"кабинет "+room)]
+            else:raise Fault(404,"Не найден точный ID. Укажите ID из «Устройств», кабинет или «все ПК».")
+        if not devices:raise Fault(409,"В выбранной группе нет зарегистрированных ПК.")
+        allowed=[];excluded=[]
+        for d in devices:
+            (allowed if eligible(c,d,store) else excluded).append(d["id"])
+        if not allowed:raise Fault(409,"Нет доступных устройств. Выданные, отключённые, занятые и приостановленные ПК исключены.")
+        if c.execute("SELECT COUNT(*) FROM workplans WHERE owner=? AND confirmed=0",(owner,)).fetchone()[0]>=30:
+            raise Fault(429,"Слишком много черновиков. Повторите через пять минут.")
+        pid=uuid.uuid4().hex
+        bindings={d["id"]:d["token_hash"] for d in devices if d["id"] in allowed}
+        c.execute("INSERT INTO workplans VALUES(?,?,?,?,?,?,0)",(pid,owner,now,key,label,json.dumps(bindings)))
+        return {"id":pid,"app":label,"targets":allowed,"excluded":excluded,"manual":key=="manual","expires":now+300}
+
+def confirm(store,owner,pid):
+    with store.tx() as c:
+        now=store.clock();expire(c,now)
+        p=c.execute("SELECT * FROM workplans WHERE owner=? AND id=? AND confirmed=0",(owner,pid)).fetchone()
+        if not p:raise Fault(409,"План истёк, уже подтверждён или недоступен. Создайте новый.")
+        names=json.loads(p["targets"])
+        if not isinstance(names,dict) or not names:raise Fault(409,"Подготовьте новый план")
+        for name,binding in names.items():
+            d=store._device(c,name)
+            if not eligible(c,d,store) or d["token_hash"]!=binding or c.execute("SELECT 1 FROM software_jobs j JOIN workplans p ON p.id=j.plan WHERE j.device=? AND p.label=? AND j.state IN ('waiting','manual','running')",(name,p["label"])).fetchone():
+                raise Fault(409,"Состояние "+name+" изменилось или заявка уже существует. Проверьте список.")
+            # Requests for a non-catalog product never leave the web dashboard.
+            mode="manual" if p["code"]=="manual" else "waiting"
+            c.execute("INSERT INTO software_jobs VALUES (?,?,?,?,?,?)",(uuid.uuid4().hex,pid,name,d["token_hash"],mode,now))
+        c.execute("UPDATE workplans SET confirmed=1 WHERE id=?",(pid,))
+        store._log(c,"curator:"+owner,"software_plan",None,p["label"]+" · "+str(len(names))+" ПК")
+        return {"count":len(names)}
+
+def records(store):
+    with store.tx() as c:
+        expire(c,store.clock())
+        return [dict(r) for r in c.execute("""SELECT j.id,j.device,j.state,j.changed,p.label,p.owner
+            FROM software_jobs j JOIN workplans p ON p.id=j.plan
+            ORDER BY (j.state IN ('waiting','running','manual')) DESC,j.changed DESC LIMIT 500""")]
+
+ID=Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
+Device=Annotated[str,Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,31}$")]
+class Body(BaseModel):model_config=ConfigDict(extra="forbid")
+class Result(Body):
+    id:ID
+    status:Literal["start","finished","failed","declined"]
+class Decision(Body):
+    decision:Literal["cancelled","verified"]
+
+def routes(app,store,staff,agent_token):
+    @app.get("/api/software")
+    def listing(user:Annotated[dict,Depends(staff)]):
+        return {"jobs":records(store),"catalog":[v[0] for v in PACKAGES.values()]}
+
+    @app.post("/api/software/{id}/confirm")
+    def approve(id:ID,user:Annotated[dict,Depends(staff)]):
+        return confirm(store,user["id"],id)
+
+    @app.post("/api/software/{id}/decision")
+    def decision(id:ID,b:Decision,user:Annotated[dict,Depends(staff)]):
+        with store.tx() as c:
+            expire(c,store.clock())
+            row=c.execute("SELECT * FROM software_jobs WHERE id=?",(id,)).fetchone()
+            if not row or row["state"] not in ("waiting","manual","finished","unconfirmed","failed"):
+                raise Fault(409,"Заявку уже нельзя изменить.")
+            if row["state"] in ("finished","unconfirmed") and b.decision=="cancelled":
+                raise Fault(409,"Проверьте результат на ПК.")
+            c.execute("UPDATE software_jobs SET state=?,changed=? WHERE id=?",(b.decision,store.clock(),id))
+            store._log(c,"curator:"+user["id"],"software_result",row["device"],id+" / "+b.decision)
+        return {"ok":True}
+
+    @app.post("/api/agent/{id}/apps")
+    def pending(id:Device,b:Body,token:str=Depends(agent_token)):
+        with store.tx() as c:
+            store.authorize(id,token)
+            expire(c,store.clock())
+            d=store._device(c,id)
+            if not eligible(c,d,store):return {"items":[]}
+            return {"items":[dict(r) for r in c.execute("""SELECT j.id,p.code FROM software_jobs j
+                 JOIN workplans p ON p.id=j.plan WHERE j.device=? AND j.binding=? AND j.state='waiting'
+                 ORDER BY j.changed LIMIT 10""",(id,d["token_hash"])) if r["code"] in PACKAGES]}
+
+    @app.post("/api/agent/{id}/apps-result")
+    def report(id:Device,b:Result,token:str=Depends(agent_token)):
+        with store.tx() as c:
+            store.authorize(id,token)
+            expire(c,store.clock())
+            d=store._device(c,id)
+            row=c.execute("SELECT j.*,p.code FROM software_jobs j JOIN workplans p ON j.plan=p.id WHERE j.id=? AND j.device=? AND j.binding=?",(b.id,id,d["token_hash"])).fetchone()
+            if not row or row["code"] not in PACKAGES:raise Fault(404,"Заявка не найдена")
+            if b.status in ("start","declined"):
+                if row["state"]!="waiting" or not eligible(c,d,store):raise Fault(409,"Заявка недоступна")
+            elif row["state"]!="running":raise Fault(409,"Установка ещё не началась или уже закрыта")
+            state="running" if b.status=="start" else b.status
+            c.execute("UPDATE software_jobs SET state=?,changed=? WHERE id=?",(state,store.clock(),b.id))
+            store._log(c,"agent","software_result",id,b.id+" / "+state)
+        return {"ok":True}
+

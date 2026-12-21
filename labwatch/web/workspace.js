@@ -1,6 +1,6 @@
 'use strict';
 // Staff workspaces. No model key or employee credential is kept in web storage.
-const freshDesk=()=>({device:'',agentQuery:'',agentGroup:'all',history:[],question:'',external:false,team:null,draft:'',detail:null,setup:null,posting:false,aiWait:false,teamSeq:0});
+const freshDesk=()=>({device:'',agentQuery:'',agentGroup:'all',history:[],question:'',thread:null,mode:'local',aiWait:false,turn:0,detail:null,setup:null,members:null,jobs:null,catalog:[],seq:0});
 let desk=freshDesk();
 function resetDesk(){desk=freshDesk()}
 function btn(action,title,id='',style='secondary'){
@@ -9,7 +9,7 @@ function btn(action,title,id='',style='secondary'){
 function go(section){
  hideDialog();selectedIncident=null;desk.detail=null;page=section;clearError();render();
  window.scrollTo(0,0);
- if(section==='team')fetchTeam();
+ if(section==='settings'||section==='software')loadPane(section);
 }
 function modalInfo(text,err=false){
  const el=$('#modal-message');
@@ -21,10 +21,10 @@ function deviceSetup(d){
  const command='.\\LabWatch.exe install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
- const help='<p>Запустите PowerShell от имени администратора в папке с файлом и выполните команду.</p>'+
+ const help='<p>Откройте скачанный файл двойным щелчком и подтвердите установку в Windows. Можно также выполнить команду из папки с файлом в PowerShell от имени администратора.</p>'+
   '<div class="code-row"><pre class="secret" id="install-command">'+command+'</pre>'+btn('copy','Копировать','install-command','flat')+'</div>';
  showDialog(dlgTop('Подключение '+d.id)+
-  '<p>Windows 10/11 · x64. Файл привязан к этому ПК и подходит для одной установки до <strong>'+e(new Date(d.expires*1000).toLocaleTimeString('ru-RU'))+'</strong>.</p>'+
+  '<p>Windows 10/11 · x64. Скачайте файл только на нужный ноутбук. Привязка сработает на первом ПК, который активирует код до <strong>'+e(new Date(d.expires*1000).toLocaleTimeString('ru-RU'))+'</strong>.</p>'+
   '<p class="note">Служба LabWatch автоматически запустится вместе с Windows. Она передаёт технические показатели и число системных ошибок. Содержимое файлов, экран и ввод с клавиатуры не собираются.</p>'+
   '<div class="actions">'+btn('installer',ico('download')+' Скачать LabWatch.exe','','primary')+'</div>'+help+
   '<p class="small muted">Имя файла должно быть LabWatch.exe. Если уже установлен новый агент, сначала выполните .\\LabWatch.exe remove. Для старого агента v0.6 используйте .\\install-agent.ps1 -Mode Remove из его архива. При блокировке неподписанного файла обратитесь к IT.</p>'+
@@ -87,93 +87,23 @@ function inspect(id,live=false){
   if(activeButton)$('#dialog-content [data-action="'+activeButton+'"]')?.focus?.({preventScroll:true})
  }else showDialog(html)
 }
-function aiSettings(){
- return actionWork(async()=>{
-  const {providers}=await json('/api/ai/providers');
-  const current=snap.ai_provider||'SandBase';
-  const options=providers.map(p=>'<option value="'+e(p.name)+'" data-model="'+e(p.suggested)+'" '+(p.name===current?'selected':'')+'>'+e(p.name)+'</option>').join('');
-  const model=snap.ai_model||providers.find(x=>x.name===current)?.suggested||'';
-  showDialog(dlgTop('Настройки ИИ')+'<form id="model-form" class="stack" autocomplete="off">'+
-   '<label>Провайдер<select name="provider" id="provider">'+options+'</select></label>'+
-   '<label>ID модели<input name="model" required maxlength="200" value="'+e(model)+'" placeholder="Из каталога провайдера"></label>'+
-   '<label>Новый ключ API<input type="password" name="api_secret" autocomplete="new-password" required minlength="8" maxlength="2048" placeholder="Вставьте ключ провайдера"></label>'+
-   '<p class="small muted">Проверка отправит один короткий запрос без данных ПК. Провайдер может списать плату. Ключ хранится на сервере в зашифрованном виде.</p>'+
-   '<button class="primary">Проверить и сохранить</button></form>'+
-   (snap.ai_model?'<div class="actions">'+btn('ai-check','Проверить текущую модель')+btn('ai-off','Отключить ИИ','','danger')+'</div>':'')+modalMsg);
-  $('#provider').onchange=ev=>{const f=ev.target.form;f.elements.model.value=ev.target.selectedOptions[0].dataset.model;f.elements.api_secret.value=''}
- })
-}
-function assistant(){
- const target=desk.device&&snap.devices.find(x=>x.id===desk.device);
- const model=snap.ai_model?e(snap.ai_provider)+' · '+e(snap.ai_model):'Внешняя модель не подключена';
- const explanation=snap.ai_origin==='locked'?'Ключ не удалось открыть. Добавьте его заново.':snap.ai_checked_at?'Успешная проверка · '+dt(snap.ai_checked_at):'';
- const list='<option value="">Все устройства</option>'+snap.devices.map(d=>'<option value="'+e(d.id)+'" '+(d.id===desk.device?'selected':'')+'>'+e(d.id)+' · '+e(d.room)+'</option>').join('');
- const answer=desk.history.map((m,i)=>'<div class="chat-row mine"><div>'+e(m.q)+'</div></div><div class="chat-row"><span>'+e(m.source)+'</span><div>'+e(m.text)+'</div>'+
- (m.reason?'<p class="note">'+e(m.reason)+'</p>':'')+'<div class="actions">'+(m.incidents||[]).map(id=>btn('incident','Инцидент №'+id,id,'flat')).join('')+
- btn('share','Поделиться с командой',i,'link-button')+'</div></div>').join('');
- const actions=isAdmin()&&snap.ai_editable?btn('ai-settings','Настройки ИИ'):'';
- return panel('Диагностика', '<div class="panel-body"><div class="form-row"><label>Контекст<select id="assistant-device">'+list+'</select></label><div><strong>'+model+'</strong><p class="small muted">'+e(explanation)+'</p></div></div>'+
- '<div class="actions">'+(target?btn('device','Открыть карточку',target.id,'flat'):'')+
- (target?.fresh&&target.agent_version?btn('diagnose','Проверить сейчас',target.id,'secondary'):'')+'</div>'+
- '<div class="thread" id="answers" aria-live="polite">'+(answer||'<div class="prompt-start">'+ico('assistant')+'<h3>Что проверить?</h3><div class="actions">'+
- ['Что с ноутбуком?','Какие ПК можно выдать?','Как проверить готовность?'].map(q=>btn('suggest',q,q,'flat')).join('')+'</div></div>')+(desk.aiWait?'<p>Получаю ответ…</p>':'')+'</div>'+
- '<form id="assistant-form" class="stack"><label>Вопрос<textarea name="question" maxlength="800" rows="2" placeholder="Например, почему ноутбук не готов к выдаче?" required>'+e(desk.question)+'</textarea></label>'+
- (snap.ai_model?'<label class="check-line"><input type="checkbox" name="external" '+(desk.external?'checked':'')+'>Спросить ИИ. Провайдер получит вопрос, до трёх предыдущих вопросов и техническую сводку. Не вводите имена и ключи. Возможна плата.</label>':'<p class="small muted">Доступна сводка LabWatch по локальным правилам.</p>')+
- '<div class="actions"><button class="primary" '+(desk.aiWait?'disabled':'')+'>'+(snap.ai_model&&desk.external?'Спросить ИИ':'Показать сводку')+'</button>'+btn('clear-thread','Очистить диалог','','flat')+'</div></form></div>',actions)
-}
-function messages(){
- return desk.team?.messages.map(m=>'<div class="chat-row '+(m.sender===snap.staff.id?'mine':'')+'"><span>'+e(m.sender)+' · '+dt(m.at)+'</span><div>'+e(m.body)+'</div></div>').join('')||'<p class="empty">В чате пока нет сообщений.</p>'
-}
-function memberList(){
- return (desk.team?.members||[]).map(m=>'<div class="member"><div><strong>'+e(m.id)+'</strong><p class="small muted">'+(!m.active?'Доступ отозван':m.role==='admin'?'Администратор':'Куратор')+'</p></div>'+
- (m.active&&m.role==='curator'?btn('revoke','Отозвать',m.id,'flat btn-sm'):'')+'</div>').join('')
-}
-function team(){
- return '<div class="team-grid '+(isAdmin()?'':'single')+'">'+panel('Чат сотрудников','<div class="panel-body"><div class="thread" id="messages" role="log">'+messages()+'</div><form id="team-form" class="stack"><label>Сообщение<textarea name="message" rows="2" maxlength="2400" required placeholder="Сообщение коллегам">'+e(desk.draft)+'</textarea></label><p class="small muted">Видно всем сотрудникам. Хранятся до 200 сообщений за 7 дней. Не отправляйте ключи и данные учеников.</p><button class="primary">Отправить</button></form></div>')+
- (isAdmin()?panel('Участники','<div class="panel-body"><div id="members">'+memberList()+'</div><form id="member-form" class="stack"><label>ID нового куратора<input name="username" maxlength="32" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="IT-02"></label><button class="secondary">Добавить куратора</button></form></div>'):'')+'</div>'
-}
-async function fetchTeam(){
- const current=desk;
- const request=++current.teamSeq;
- try{
-  const result=await json('/api/team');
-  if(current!==desk||request!==current.teamSeq||page!=='team')return;
-  const old=desk.team;desk.team=result;
-  const box=$('#messages');if(!box)return;
-  if(!old||JSON.stringify(old.messages)!==JSON.stringify(result.messages)){
-   const end=!old||box.scrollHeight-box.scrollTop-box.clientHeight<60;
-   box.innerHTML=messages();if(end)box.scrollTop=box.scrollHeight
-  }
-  if($('#members')&&(!old||JSON.stringify(old.members)!==JSON.stringify(result.members)))$('#members').innerHTML=memberList()
- }catch(err){if(token&&desk===current&&page==='team')notify(err.message,true)}
-}
 function handleDesk(a,id,t){
  if(a==='agent-filter'){desk.agentGroup=id;render();return true}
  if(a==='new-device'){go('devices');$('#register-form input')?.focus();return true}
  if(a==='device'){inspect(id);return true}
  if(a==='pair-new'){desk.detail=null;newPair(id);return true}
  if(a==='ai-settings'){aiSettings();return true}
- if(a==='ask-device'){desk.device=id;desk.history=[];desk.question='';go('assistant');return true}
+ if(a==='ask-device'){newChat(id);go('assistant');return true}
  if(a==='issue-device'){checkoutData={device:id,borrower:'',manual_confirmed:false};go('checkout');$('#checkout-form input[name=borrower]')?.focus();return true}
- if(a==='clear-thread'){desk.history=[];desk.question='';render();return true}
- if(a==='suggest'){const input=$('#assistant-form textarea');desk.question=input.value=id;input.focus();return true}
- if(a==='share'){
-  const m=desk.history[Number(id)];if(!m)return true;
-  desk.draft=('Сводка · '+(desk.device||'Все устройства')+'\n'+m.text).slice(0,2400);go('team');$('#team-form textarea')?.focus();return true
- }
+ if(handlePortal(a,id,t))return true;
  if(a==='copy'){copyText('#'+id);return true}
- if(!['pause','resume','detach','diagnose','ai-check','ai-off','revoke'].includes(a))return false;
+ if(!['pause','resume','detach','diagnose','ai-check','ai-off'].includes(a))return false;
  actionWork(async()=>{
   if(a==='ai-check'||a==='ai-off'){
    if(a==='ai-off'&&!confirm('Отключить ИИ для всех сотрудников и удалить ключ, сохранённый в кабинете?'))return;
    modalInfo(a==='ai-off'?'Отключаю…':'Запрашиваю ответ модели…');
    const r=await json('/api/ai/'+(a==='ai-check'?'check':'disconnect'),{});
-   hideDialog();desk.external=false;notify(r.message);return
-  }
-  if(a==='revoke'){
-   if(!confirm('Отозвать доступ куратора '+id+'?'))return;
-   await json('/api/team/members/'+encodeURIComponent(id)+'/revoke',{});
-   await fetchTeam();notify('Доступ отозван');return
+   hideDialog();if(a==="ai-off")desk.mode="local";notify(r.message);return
   }
   const d=snap.devices.find(x=>x.id===id);
   if(!d)return;
@@ -195,39 +125,27 @@ function deskSubmit(f,formID){
  const current=desk;
  const data=new FormData(f);
  const value=k=>String(data.get(k)||'').trim();
- if(formID==='assistant-form'){
-  const q=value('question'),target=desk.device;if(!q||desk.aiWait)return;
-  const external=data.has('external');
-  const history=desk.history.slice(-3).map(m=>m.q);
-  desk.aiWait=true;desk.question=q;render();
-  return json('/api/assistant',{device_id:target||null,text:q,external,history}).then(m=>{
-   if(current!==desk||desk.device!==target)return;
-   desk.history.push({...m,q});desk.history=desk.history.slice(-12);desk.question=''
-  }).catch(err=>{if(current===desk)notify(err.message,true)}).finally(()=>{
-   if(current===desk){desk.aiWait=false;if(page==='assistant'){render();const box=$('#answers');box.scrollTop=box.scrollHeight}}
-  })
- }
+ if(formID==='assistant-form')return sendChat(value('question'));
  return actionWork(async()=>{
   if(formID==='pair-form'){
    const r=await json('/api/devices/'+encodeURIComponent(f.dataset.id)+'/pair',{allow_repair:data.has('allow_repair')});deviceSetup(r)
   }
   if(formID==='member-form'){
-   const r=await json('/api/team/members',{username:value('username')});
-   showDialog(dlgTop('Ключ куратора '+r.id)+'<p>Этот ключ показывается один раз. Передайте его лично сотруднику.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg);
-   await fetchTeam()
-  }
-  if(formID==='team-form'){
-   await json('/api/team/messages',{text:value('message')});desk.draft='';await fetchTeam()
+   if(value('role')==='curator'&&!confirm('Выдать полный доступ к управлению всей техникой и настройкам?'))return;
+   const r=await json('/api/accounts',{username:value('username'),role:value('role')});
+   showKey(r);await loadPane('settings')
   }
   if(formID==='model-form'){
-   const body={key:value('api_secret'),provider:value('provider'),model:value('model')};
-   f.elements.api_secret.value='';modalInfo('Проверяю ответ модели…');
-   const r=await json('/api/ai/configure',body);hideDialog();notify(r.message)
+   const body={provider:value('provider'),model:value('model'),operators:[value('op1'),value('op2')].filter(Boolean)};
+   if(value('api_secret'))body.key=value('api_secret');
+   f.elements.api_secret.value='';modalInfo('Проверяю ответы моделей…');
+   const r=await json('/api/ai/configure',body);hideDialog();desk.mode='main';notify(r.message)
   }
  })
 }
 function updateDesk(){
- if(page==='team')fetchTeam();
+ if(page==='assistant')refreshChecks();
+ if(page==='software'&&!busy&&!$('#dialog').open&&Date.now()-lastPointer>750)loadPane('software');
  if(page==='agents'&&document.activeElement?.id==='agent-filter'&&!$('#dialog').open&&!busy&&Date.now()-lastPointer>750){
   const content=document.createElement('template');content.innerHTML=agents();
   const live=$('#view .panel-body');

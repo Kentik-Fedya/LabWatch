@@ -11,7 +11,7 @@ from .ai import AIConfig, Advisor, PRESETS
 from .store import Fault
 
 PROVIDERS = {p[0]: p[1:] for p in PRESETS if p[1]}
-# A secret must not enter team history or be forwarded as a user question.
+# A secret must not enter conversation history or be forwarded as a user question.
 SECRET = re.compile(r"(?i)(?:\b(?:sk-|gsk_|LW-|AIza)[a-z0-9._-]{8,}|[a-z0-9_-]{40,}|bearer\s+\S+|(?:api_key|token|password)\s*[:=]\s*\S+)")
 
 def clean_message(text):
@@ -34,12 +34,30 @@ def from_preset(name,model,key):
     except ValueError:
         raise Fault(422,"Проверьте ключ и ID модели. Используйте ID из каталога провайдера.") from None
 
+def operators_for(cfg):
+    if not cfg:return []
+    defaults={"SandBase":["deepseek/deepseek-v3.2","deepseek/deepseek-v4-pro"],
+              "DeepSeek":["deepseek-v4-pro","deepseek-v4-flash"],
+              "OpenRouter":["deepseek/deepseek-v3.2","deepseek/deepseek-v4-pro"]}
+    return [x for x in defaults.get(cfg.provider,[]) if x!=cfg.model]
+
+def checked_operators(cfg,models):
+    names=operators_for(cfg) if models is None else [x.strip() for x in models if x.strip()]
+    if cfg.model in names or len(set(names))!=len(names) or len(names)>2:
+        raise Fault(422,"Укажите разные модели для основной и дополнительных ролей.")
+    for name in names+[cfg.model]:
+        if SECRET.search(name) or cfg.api_key in name:
+            raise Fault(422,"В поле модели нужен её публичный ID.")
+        from_preset(cfg.provider,name,cfg.api_key)
+    return names
+
 class ModelSettings:
     """One cloud process. Never return credentials or write unverified settings."""
     def __init__(self,store,default,master=None):
         self.store=store
         self.default=default
         self.advisor=Advisor(default)
+        self.operators=operators_for(default)
         self.guard=threading.Lock()
         self.cipher=None
         self.origin="env" if default else "off"
@@ -57,17 +75,20 @@ class ModelSettings:
             try:
                 payload=json.loads(self.cipher.decrypt(bytes(row[0])))
                 # Endpoints are not stored or supplied by the browser.
+                ops=payload.pop("operators",None) if payload else None
                 saved=from_preset(**payload) if payload else None
+                self.operators=checked_operators(saved,ops) if saved else []
                 self.advisor=Advisor(saved)
                 self.origin="panel" if saved else "off"
             except (InvalidToken,ValueError,TypeError,Fault):
                 self.origin="locked"
+                self.operators=[]
                 self.advisor=Advisor()
 
     @property
     def public(self):
         return self.advisor.public | {"ai_origin":self.origin,"ai_checked_at":self.last_check,
-                                     "ai_editable":self.cipher is not None}
+                                     "ai_editable":self.cipher is not None,"operators":list(self.operators)}
 
     def startup_check(self,marker):
         """One explicit, durable check per operator-selected marker. Never log response text."""
@@ -79,29 +100,33 @@ class ModelSettings:
                 self.last_check=row["checked"] if row["ok"] else None
                 return
             c.execute("INSERT OR REPLACE INTO api_check VALUES (1,?,?,0)",(marker,self.store.clock()))
-        result=self.advisor.probe(self.advisor.config)
+        models=self.operators if marker.startswith("fleet-") else []
+        result=self.advisor.probe(self.advisor.config,models)
+        for option in result.get("opinions",[]):
+            print("LabWatch operator check:",option["model"],"OK" if option["ok"] else option["text"],flush=True)
         stamp=self.store.clock()
         with self.store.tx() as c:
             c.execute("UPDATE api_check SET checked=?,ok=? WHERE id=1 AND marker=?",(stamp,int(result["ai"]),marker))
         if result["ai"]: self.last_check=stamp
         print("LabWatch AI check:", "OK" if result["ai"] else result["reason"],flush=True)
 
-    def _save(self,cfg,actor):
+    def _save(self,cfg,actor,operators=None):
         if not self.cipher:
             raise Fault(403,"Настройки доступны в облачной панели администратора")
-        value={"name":cfg.provider,"model":cfg.model,"key":cfg.api_key} if cfg else {}
+        value={"name":cfg.provider,"model":cfg.model,"key":cfg.api_key,"operators":operators} if cfg else {}
         body=self.cipher.encrypt(json.dumps(value).encode())
         with self.store.tx() as c:
             c.execute("INSERT OR REPLACE INTO model_settings(id,value) VALUES(1,?)",(body,))
             self.store._log(c,actor,"model_changed",None,cfg.provider if cfg else "Отключено")
 
-    def change(self,actor,cfg=None,*,disable=False):
+    def change(self,actor,cfg=None,*,disable=False,operators=None):
         if not self.guard.acquire(blocking=False):
             raise Fault(409,"Проверка уже идёт")
         try:
             if disable:
                 self._save(None,actor)
                 self.advisor=Advisor()
+                self.operators=[]
                 self.origin="off"
                 self.last_check=None
                 return {"ok":True,"message":"ИИ отключён. Сохранённый в кабинете ключ удалён."}
@@ -113,11 +138,15 @@ class ModelSettings:
             if time.monotonic()-self.last_attempt<5:
                 raise Fault(429,"Повторите проверку через 5 секунд")
             self.last_attempt=time.monotonic()
-            result=self.advisor.probe(candidate)
+            names=checked_operators(candidate,operators) if cfg else self.operators
+            result=self.advisor.probe(candidate,names if operators is not None or not cfg else [])
             if not result["ai"]:
                 raise Fault(502,result["reason"])
+            failed=next((x for x in result.get("opinions",[]) if not x["ok"]),None)
+            if failed:raise Fault(502,failed["model"]+" · "+failed["text"])
             if cfg:
-                self._save(cfg,actor)
+                self._save(cfg,actor,names)
+                self.operators=names
                 self.advisor.config=cfg
                 self.origin="panel"
             self.last_check=time.time()
@@ -126,7 +155,7 @@ class ModelSettings:
         finally:
             self.guard.release()
 
-def assistant_reply(advisor, snap, device_id, question, external, history):
+def assistant_reply(advisor, snap, device_id, question, external, history, operators=(), prior_answers=()):
     question=clean_message(question)
     counts=snap["counts"]
     context={"summary":counts}
@@ -194,7 +223,6 @@ def assistant_reply(advisor, snap, device_id, question, external, history):
         return result
     context["question"]=masked(question)
     context["recent_questions"]=[masked(x) for x in history[-3:]]
-    response=advisor.chat(context)
-    if response["ai"]:
-        return brief | response
-    return brief | {"reason":response["reason"]}
+    if prior_answers:context["recent_answers"]=[masked(x[:800]) for x in prior_answers[-3:]]
+    response=advisor.chat(context,operators)
+    return brief | response

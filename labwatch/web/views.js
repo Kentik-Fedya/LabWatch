@@ -8,6 +8,12 @@ const uiIcons={
  incidents:'<path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01"/>',
  journal:'<rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/>',
  assistant:'<path d="M10 2c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 15l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>',
+ settings:'<circle cx="7" cy="7" r="3"/><path d="M2 7h2m6 0h12M2 17h12m6 0h2"/><circle cx="17" cy="17" r="3"/>',
+ software:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
+ send:'<path d="M12 20V4m-7 7 7-7 7 7"/>',copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H4a1 1 0 0 0-1 1v12h2"/>',
+ trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/>',
+ history:'<path d="M3 4v5h5M4 8a9 9 0 1 1-1 7M12 7v5l3 2"/>',
+ assistantNew:'<path d="M5 18l-2 3 6-1h8a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v7q0 3 2 4zM7 10h10M7 14h6"/>',
  team:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 3.5a4 4 0 0 1 0 7.5m2 3a5 5 0 0 1 4 5v2"/>',
  issued:'<path d="M12 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-6m-9 1Q11 6 21 6m-4-4 4 4-4 4"/>',
  person:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19q7-9 14 0"/>',
@@ -65,5 +71,5 @@ function agents(){
  const search='<input id="agent-filter" aria-label="Поиск агентов" value="'+e(desk.agentQuery)+'" placeholder="ID, название или кабинет">';
  return panel('Агенты Windows','<div class="panel-body"><div class="chips">'+choices+'</div>'+
  (rows||'<p class="empty">'+(list.length?'По запросу ничего не найдено.':'Добавьте ноутбук. Установщик появится после ввода ID и кабинета.')+'</p>')+
- '<p class="note">Версия 0.7.1 проверяет запросы каждые 5 секунд. Обычные замеры поступают раз в 10 секунд, пока ПК включён и в сети. Во сне новые замеры могут не поступать. Настройки подключения и отзыв доступа находятся в разделе «Управление».</p></div>',search)
+ '<p class="note">Агент 0.8 проверяет запросы каждые 5 секунд. Обычные замеры поступают раз в 10 секунд, пока ПК включён и в сети. Во сне новые замеры могут не поступать. Настройки подключения и отзыв доступа находятся в разделе «Управление».</p></div>',search)
 }

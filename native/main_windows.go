@@ -15,9 +15,9 @@ import(
  "golang.org/x/sys/windows/svc/mgr"
 )
 const name="LabWatchHealth"
-func protectedDir(path string,writable bool)error{
+func protectedDir(path string,writable bool,trustee string)error{
  rights:="GRGX";if writable{rights="0x1301bf"}
- sd,err:=windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;"+rights+";;;LS)")
+ sd,err:=windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;"+rights+";;;"+trustee+")")
  if err!=nil{return err}
  var attrs windows.SecurityAttributes
  attrs.Length=uint32(unsafe.Sizeof(attrs)); attrs.SecurityDescriptor=sd
@@ -37,6 +37,8 @@ func cleanup(root string)error{
   for _,p:=range []string{"accepted.txt","health.txt"}{os.Remove(filepath.Join(cache,p))}
   os.Remove(cache)
  }
+ access:=filepath.Join(root,"access")
+ if plainDir(access){os.Remove(filepath.Join(access,"device.json"));os.Remove(access)}
  for _,p:=range []string{"device.json","LabWatch.exe"}{os.Remove(filepath.Join(root,p))}
  return os.Remove(root)
 }
@@ -46,25 +48,31 @@ func install(m *mgr.Mgr,root string)error{
  src,err:=os.Executable();if err!=nil{return err}
  file,err:=os.ReadFile(src);if err!=nil{return err}
  exe,code,err:=splitInstaller(file);if err!=nil{return err}
- if err=protectedDir(root,false);err!=nil{return err}
+ if err=protectedDir(root,false,"LS");err!=nil{return err}
  ok:=false
  defer func(){if !ok{cleanup(root)}}()
- cache:=filepath.Join(root,"cache")
- if err=protectedDir(cache,true);err!=nil{return err}
- if !rebuild(cache){return errors.New("Не удалось создать кеш агента.")}
  target:=filepath.Join(root,"LabWatch.exe")
  if err=os.WriteFile(target,exe,0700);err!=nil{return err}
+ s,err:=m.CreateService(name,target,mgr.Config{DisplayName:"LabWatch — диагностика ПК",StartType:mgr.StartAutomatic,
+  SidType:windows.SERVICE_SID_TYPE_UNRESTRICTED,ServiceStartName:"NT AUTHORITY\\LocalService",
+  Description:"Показатели оборудования и счётчики ошибок Windows. Управляется школьным IT."})
+ if err!=nil{return err}
+ defer s.Close()
+ defer func(){if !ok{s.Delete()}}()
+ sid,_,_,err:=windows.LookupSID("","NT SERVICE\\"+name)
+ if err!=nil{return err}
+ access:=filepath.Join(root,"access")
+ if err=protectedDir(access,false,sid.String());err!=nil{return err}
+ cache:=filepath.Join(root,"cache")
+ if err=protectedDir(cache,true,sid.String());err!=nil{return err}
+ if !rebuild(cache){return errors.New("Не удалось создать кеш агента.")}
  fmt.Println("Подключение к",server)
  var c Config
  if err=send(context.Background(),server+"/api/enroll",map[string]string{"code":code},"",&c);err!=nil{return err}
  if !c.valid(){return errors.New("Неверный ответ сервера.")}
  raw,err:=json.Marshal(c);if err!=nil{return err}
- if err=os.WriteFile(filepath.Join(root,"device.json"),raw,0600);err!=nil{return err}
- s,err:=m.CreateService(name,target,mgr.Config{DisplayName:"LabWatch — диагностика ПК",StartType:mgr.StartAutomatic,
-  ServiceStartName:"NT AUTHORITY\\LocalService",Description:"Показатели оборудования и счётчики ошибок Windows. Управляется школьным IT."})
- if err!=nil{return err}
- defer s.Close()
- if err=s.Start();err!=nil{s.Delete();return err}
+ if err=os.WriteFile(filepath.Join(access,"device.json"),raw,0600);err!=nil{return err}
+ if err=s.Start();err!=nil{return err}
  ok=true
  fmt.Println("Агент установлен для",c.Device,"· ожидаю первый замер")
  for n:=0;n<40;n++{
@@ -78,11 +86,13 @@ func run()error{
  root:=filepath.Join(base,name)
  service,err:=svc.IsWindowsService();if err!=nil{return err}
  if service{return svc.Run(name,monitor{root})}
- if len(os.Args)!=2{return errors.New("В PowerShell от имени администратора: .\\LabWatch.exe install | status | remove")}
+ if len(os.Args)==1{return interactive()}
+ if len(os.Args)!=2{return errors.New("В PowerShell от имени администратора: .\\LabWatch.exe install | status | apps | remove")}
  if !windows.GetCurrentProcessToken().IsElevated(){return errors.New("Откройте PowerShell от имени администратора Windows.")}
  m,err:=mgr.Connect();if err!=nil{return err};defer m.Disconnect()
  if os.Args[1]=="install"{return install(m,root)}
- if os.Args[1]!="status"&&os.Args[1]!="remove"{return errors.New("Допустимы install, status и remove.")}
+ if os.Args[1]=="apps"{return localApps(root)}
+ if os.Args[1]!="status"&&os.Args[1]!="remove"{return errors.New("Допустимы install, status, apps и remove.")}
  s,err:=m.OpenService(name);if err!=nil{return err};defer s.Close()
  config,err:=s.Config();if err!=nil{return err}
  if !strings.EqualFold(strings.Trim(config.BinaryPathName,"\""),filepath.Join(root,"LabWatch.exe"))||!plainDir(root){
@@ -112,4 +122,23 @@ func run()error{
  fmt.Println("Служба и локальный доступ удалены. Отзовите доступ в карточке ПК.")
  return nil
 }
-func main(){if err:=run();err!=nil{fmt.Fprintln(os.Stderr,err);os.Exit(1)}}
+func main(){
+ service,err:=svc.IsWindowsService()
+ if err!=nil{fmt.Fprintln(os.Stderr,err);os.Exit(1)}
+ gui:=!service && (len(os.Args)==1 || (len(os.Args)==2 && (os.Args[1]=="interactive-install" || os.Args[1]=="interactive-apps")))
+ if gui && len(os.Args)==2{os.Args[1]=strings.TrimPrefix(os.Args[1],"interactive-")}
+ elevated:=windows.GetCurrentProcessToken().IsElevated()
+ if gui && elevated && (len(os.Args)==2 && os.Args[1]=="install" || len(os.Args)==1){
+  src,_:=os.Executable()
+  base,_:=windows.KnownFolderPath(windows.FOLDERID_ProgramFiles,0)
+  if !strings.EqualFold(src,filepath.Join(base,name,"LabWatch.exe")){
+   if prompt("LabWatch","Установить службу диагностики школьного ПК? Она передаёт технические показатели и счётчики системных ошибок в кабинет LabWatch.",0x124)!=6{return}
+  }
+ }
+ if err=run();err!=nil{
+  fmt.Fprintln(os.Stderr,err)
+  if gui{prompt("LabWatch · Нужна проверка",err.Error(),0x30)}
+  os.Exit(1)
+ }
+ if gui && elevated{prompt("LabWatch","Готово. Проверьте состояние устройства и заявки в кабинете.",0x40)}
+}

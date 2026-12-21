@@ -1,5 +1,7 @@
 """Staff API extensions. An agent can only redeem an expiring pairing code."""
-from typing import Annotated
+import re
+from typing import Annotated, Literal
+from . import portal,software
 from pathlib import Path
 from fastapi import Depends, Request
 from fastapi.responses import Response
@@ -20,34 +22,40 @@ class PairOptions(Body):
     allow_repair:bool=Field(default=False,strict=True)
 class PairCode(Body):
     code:str=Field(pattern=r"^LW-[A-Za-z0-9_-]{32}$")
+ThreadID=Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
 class Credentials(Body):
     provider:str=Field(min_length=1,max_length=64)
     model:str=Field(max_length=200)
-    key:SecretStr=Field(min_length=8,max_length=2048)
-class Message(Body):
-    text:str=Field(min_length=1,max_length=2400)
+    key:SecretStr|None=Field(default=None,min_length=8,max_length=2048)
+    operators:list[Annotated[str,Field(max_length=200)]]|None=Field(default=None,max_length=2)
 class Question(Body):
     text:str=Field(min_length=1,max_length=800)
     device_id:DeviceCode|None=None
     external:bool=Field(default=False,strict=True)
+    advisers:Literal["main","first","second","all"]="main"
+    thread_id:ThreadID|None=None
+    remember:bool=Field(default=False,strict=True)
     history:list[Annotated[str,Field(min_length=1,max_length=800)]]=Field(default_factory=list,max_length=3)
 class Member(Body):
     username:StaffCode
+    role:Literal["curator","student"]
+class Theme(Body):
+    theme:Literal["blue","pink","green"]
 
 def installer_available(request,surface):
     return surface=="cloud" and request.url.hostname==ORIGIN.split("//")[1] and SETUP.is_file()
 
-def routes(app,store,staff,admin,actor,settings,surface):
+def routes(app,store,staff,account,actor,settings,surface):
     @app.post("/api/enroll")
     def enroll(b:PairCode):
         return store.enroll(b.code)
 
     @app.post("/api/devices/{id}/pair")
-    def pair(id:DeviceCode,b:PairOptions,user:Annotated[dict,Depends(admin)]):
+    def pair(id:DeviceCode,b:PairOptions,user:Annotated[dict,Depends(staff)]):
         return store.begin_pair(id,actor(user),b.allow_repair)
 
     @app.post("/api/devices/{id}/pause")
-    def pause(id:DeviceCode,b:Pause,user:Annotated[dict,Depends(admin)]):
+    def pause(id:DeviceCode,b:Pause,user:Annotated[dict,Depends(staff)]):
         return store.pause(id,b.paused,actor(user))
 
     @app.post("/api/devices/{id}/diagnose")
@@ -55,12 +63,12 @@ def routes(app,store,staff,admin,actor,settings,surface):
         return store.request_diagnostics(id,actor(user))
 
     @app.post("/api/devices/{id}/detach")
-    def detach(id:DeviceCode,user:Annotated[dict,Depends(admin)]):
+    def detach(id:DeviceCode,user:Annotated[dict,Depends(staff)]):
         store.detach(id,actor(user))
         return {"ok":True}
 
     @app.post("/api/installer")
-    def download(b:PairCode,request:Request,user:Annotated[dict,Depends(admin)]):
+    def download(b:PairCode,request:Request,user:Annotated[dict,Depends(staff)]):
         if not installer_available(request,surface):
             raise Fault(409,"Установщик доступен на основном домене Railway.")
         store.check_pair(b.code)
@@ -71,45 +79,105 @@ def routes(app,store,staff,admin,actor,settings,surface):
                         headers={"Content-Disposition":'attachment; filename="LabWatch.exe"'})
 
     @app.get("/api/ai/providers")
-    def providers(user:Annotated[dict,Depends(admin)]):
+    def providers(user:Annotated[dict,Depends(staff)]):
         return {"providers":public_models()}
 
     @app.post("/api/ai/configure")
-    def configure(b:Credentials,user:Annotated[dict,Depends(admin)]):
-        key=b.key.get_secret_value().strip()
+    def configure(b:Credentials,user:Annotated[dict,Depends(staff)]):
+        if b.key is None:
+            current=settings.advisor.config
+            if not current or current.provider!=b.provider:
+                raise Fault(422,"Укажите ключ выбранного провайдера")
+            key=current.api_key
+        else:key=b.key.get_secret_value().strip()
         if store.is_internal_key(key) or key.startswith("LW-"):
             raise Fault(422,"Здесь нужен ключ провайдера ИИ. Ключи LabWatch не подходят.")
-        return settings.change(actor(user),from_preset(b.provider,b.model,key))
+        return settings.change(actor(user),from_preset(b.provider,b.model,key),operators=b.operators)
 
     @app.post("/api/ai/check")
-    def check(user:Annotated[dict,Depends(admin)]):
+    def check(user:Annotated[dict,Depends(staff)]):
         return settings.change(actor(user))
 
     @app.post("/api/ai/disconnect")
-    def disconnect(user:Annotated[dict,Depends(admin)]):
+    def disconnect(user:Annotated[dict,Depends(staff)]):
         return settings.change(actor(user),disable=True)
 
     @app.post("/api/assistant")
     def assistant(b:Question,user:Annotated[dict,Depends(staff)]):
-        return assistant_reply(settings.advisor,store.snapshot(),b.device_id,b.text,b.external,b.history)
+        q=clean_message(b.text)
+        owner=user["id"]
+        thread=portal.get_thread(store,settings,owner,b.thread_id) if b.thread_id else None
+        if thread and thread["device"]!=b.device_id:
+            raise Fault(409,"При смене ПК начните новый диалог")
+        previous=[t for t in thread["turns"][-3:] if t.get("ai")] if thread else []
+        history=[t["q"] for t in previous] if thread else b.history
+        roster=settings.operators
+        chosen={"main":[],"first":roster[:1],"second":roster[1:2],"all":roster}[b.advisers]
+        if b.external and b.advisers!="main" and not chosen:
+            raise Fault(409,"Эта модель не подключена. Обновите список в настройках.")
+        answers=[t["text"] for t in previous]
+        command=re.fullmatch(r"(?i)(проверь|проверить|покажи ошибки|статус|/check|/status)(?:\s+([a-z0-9][a-z0-9_-]{0,31}))?\s*[.!?]?",q)
+        plan=software.preview(store,owner,q,b.device_id)
+        if command:
+            target=(command.group(2) or b.device_id or "").upper()
+            if not target:raise Fault(422,"Укажите ID или выберите устройство над сообщениями.")
+            if b.device_id and b.device_id!=target:
+                raise Fault(409,"В чате выбран другой ПК. Смените устройство перед запросом.")
+            if command.group(1).lower() in ("проверь","проверить","/check"):
+                store.request_diagnostics(target,actor(user))
+                reply={"text":"Запрос передан. Жду свежий замер и проверку журнала Windows.","source":"Диагностика","ai":False,"check":target}
+            else:
+                reply=assistant_reply(settings.advisor,store.snapshot(),target,q,False,[])
+                reply["device"]=target
+        elif plan:
+            reply={"text":"Проверьте программу и список ПК. Заявка появится после подтверждения. "+
+                    ("Программа вне каталога. Установку выполняет IT вручную." if plan["manual"] else
+                     "На каждом ноутбуке установку через WinGet подтверждает администратор Windows."),
+                   "source":"План установки","ai":False,"plan":plan}
+        else:
+            reply=assistant_reply(settings.advisor,store.snapshot(),b.device_id,q,b.external,history,chosen,answers)
+        if b.remember or thread:
+            reply["thread_id"]=portal.add_turn(store,settings,owner,thread,b.device_id,q,reply)
+        return reply
 
-    @app.get("/api/team")
-    def members(user:Annotated[dict,Depends(staff)]):
-        return {"messages":store.messages(),"members":store.list_staff() if user["role"]=="admin" else []}
+    @app.get("/api/dialogs")
+    def dialogs(user:Annotated[dict,Depends(staff)]):
+        return {"dialogs":portal.list_threads(store,settings,user["id"])}
 
-    @app.post("/api/team/messages")
-    def message(b:Message,user:Annotated[dict,Depends(staff)]):
-        return store.post_message(user["id"],clean_message(b.text))
+    @app.get("/api/dialogs/{id}")
+    def dialog(id:ThreadID,user:Annotated[dict,Depends(staff)]):
+        data=portal.get_thread(store,settings,user["id"],id)
+        with store.lock:
+            for turn in data["turns"]:
+                if turn.get("plan"):
+                    turn["confirmed"]=bool(store.db.execute(
+                        "SELECT 1 FROM workplans WHERE id=? AND owner=? AND confirmed=1",
+                        (turn["plan"]["id"],user["id"])).fetchone())
+        return data
 
-    @app.post("/api/team/members")
-    def add(b:Member,user:Annotated[dict,Depends(admin)]):
-        if b.username.lower() in ("railway-admin","bootstrap","system","agent"):
-            raise Fault(422,"Этот ID зарезервирован")
-        return {"id":b.username,"key":store.issue_staff(b.username,"curator")}
-
-    @app.post("/api/team/members/{id}/revoke")
-    def revoke(id:StaffCode,user:Annotated[dict,Depends(admin)]):
-        if not any(x["id"]==id and x["role"]=="curator" for x in store.list_staff()):
-            raise Fault(403,"Из панели можно отзывать только доступ кураторов")
-        store.revoke_staff(id)
+    @app.post("/api/dialogs/{id}/delete")
+    def delete_dialog(id:ThreadID,user:Annotated[dict,Depends(staff)]):
+        with store.tx() as c:
+            if not c.execute("DELETE FROM conversations WHERE owner=? AND id=?",(user["id"],id)).rowcount:
+                raise Fault(404,"Диалог недоступен")
         return {"ok":True}
+
+    @app.post("/api/preferences")
+    def preferences(b:Theme,user:Annotated[dict,Depends(account)]):
+        return {"theme":portal.theme(store,user,b.theme)}
+
+    @app.get("/api/accounts")
+    def members(user:Annotated[dict,Depends(staff)]):
+        return {"members":portal.accounts(store)}
+
+    @app.post("/api/accounts")
+    def add(b:Member,user:Annotated[dict,Depends(staff)]):
+        return portal.create_account(store,user,b.username,b.role)
+
+    @app.post("/api/accounts/{id}/revoke")
+    def revoke(id:StaffCode,user:Annotated[dict,Depends(staff)]):
+        return portal.change_account(store,user,id,False)
+
+    @app.post("/api/accounts/{id}/rotate")
+    def rotate(id:StaffCode,user:Annotated[dict,Depends(staff)]):
+        return portal.change_account(store,user,id,True)

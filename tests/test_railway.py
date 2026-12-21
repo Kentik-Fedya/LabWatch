@@ -51,7 +51,7 @@ class RailwayTests(unittest.TestCase):
         key = secrets.token_urlsafe(36)
         cfg = env_ai({"SANDBASE_API_KEY":key})
         self.assertEqual(cfg.endpoint, "https://api.sandbase.ai/v1/chat/completions")
-        self.assertEqual(cfg.model, "google/gemini-2.5-flash-lite")
+        self.assertEqual(cfg.model, "deepseek/deepseek-v4-flash")
         self.assertNotIn(key, repr(cfg))
         with TestClient(build(self.env | {"SANDBASE_API_KEY":key})) as client:
             response=client.get("/api/state", headers=self.headers())

@@ -11,7 +11,7 @@ def env_ai(env):
     if not key:
         return None
     return AIConfig("SandBase", "https://api.sandbase.ai/v1",
-                    env.get("SANDBASE_MODEL", "google/gemini-2.5-flash-lite"), key)
+                    env.get("SANDBASE_MODEL", "deepseek/deepseek-v4-flash"), key)
 
 def data_dir(env):
     if env.get("RAILWAY_PROJECT_ID") and not env.get("RAILWAY_VOLUME_MOUNT_PATH"):

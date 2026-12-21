@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 from .store import Store, Fault
+from . import portal,software
 from .assistant import ModelSettings
 from .panel import routes,installer_available
 from fastapi.exceptions import RequestValidationError
@@ -129,7 +130,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  async def protection(request,call_next):
   # Separate network roles. The agent gateway serves no staff panel or secrets.
   path=request.url.path
-  if surface=="agent" and not (request.method=="POST" and (path=="/api/enroll" or re.fullmatch(r"/api/agent/[A-Z0-9][A-Z0-9_-]{0,31}/(telemetry|result|power|control)",path))):
+  if surface=="agent" and not (request.method=="POST" and (path=="/api/enroll" or re.fullmatch(r"/api/agent/[A-Z0-9][A-Z0-9_-]{0,31}/(telemetry|result|power|control|apps|apps-result)",path))):
    return JSONResponse({"detail":"Маршрут недоступен"},status_code=404)
   if surface=="staff" and (path.startswith("/api/agent/") or path=="/api/enroll"):
    return JSONResponse({"detail":"Используйте шлюз агентов"},status_code=404)
@@ -149,32 +150,37 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  def bearer(auth):
   if not auth or not auth.startswith("Bearer ") or len(auth)>180 or not re.fullmatch(r"[A-Za-z0-9_-]+",auth[7:]):raise HTTPException(401,"Требуется действующий ключ")
   return auth[7:]
- def staff(authorization:Annotated[str|None,Header()]=None):
+ def account(authorization:Annotated[str|None,Header()]=None):
   token=bearer(authorization)
-  if surface=="combined" and admin_token and hmac.compare_digest(token,admin_token):return {"id":"bootstrap","role":"admin"}
-  identity=store.staff_access(token)
-  if not identity:raise HTTPException(401,"Требуется ключ сотрудника")
+  if surface=="combined" and admin_token and hmac.compare_digest(token,admin_token):return {"id":"bootstrap","role":"curator"}
+  identity=portal.identity(store,token)
+  if not identity:raise HTTPException(401,"Нужен действующий ключ доступа")
   return identity
- def admin(identity:Annotated[dict,Depends(staff)]):
-  if identity["role"]!="admin":raise HTTPException(403,"Нужна роль администратора")
+ def staff(identity:Annotated[dict,Depends(account)]):
+  if identity["role"]!="curator":raise HTTPException(403,"Этот раздел доступен куратору")
   return identity
  def actor(identity):return identity["role"]+":"+identity["id"]
  def agent_token(authorization:Annotated[str|None,Header()]=None):return bearer(authorization)
- routes(app,store,staff,admin,actor,settings,surface)
+ routes(app,store,staff,account,actor,settings,surface)
+ software.routes(app,store,staff,agent_token)
  @app.get("/")
  def index():return FileResponse(WEB/"index.html")
  @app.get("/health")
  def health():return {"ok":True,"version":__version__}
  @app.get("/api/state")
- def state(request:Request,identity:Annotated[dict,Depends(staff)]):return store.snapshot()|{"demo":demo,"version":__version__,"staff":identity,"installer":installer_available(request,surface)}|settings.public
+ def state(request:Request,identity:Annotated[dict,Depends(account)]):
+  common={"version":__version__,"staff":identity,"theme":portal.theme(store,identity)}
+  if identity["role"]=="student":
+   return common|{"loans":portal.student_view(store,identity)}
+  return store.snapshot()|common|{"demo":demo,"installer":installer_available(request,surface)}|settings.public
  @app.post("/api/devices")
- def register(b:Registration,identity:Annotated[dict,Depends(admin)]):
+ def register(b:Registration,identity:Annotated[dict,Depends(staff)]):
   label=b.label.strip();room=b.room.strip()
   if not label or not room:raise HTTPException(422,"Название и кабинет не могут быть пустыми")
   if b.pair:return store.begin_pair(b.id,actor(identity),b.allow_repair,new=(label,room))
   return {"id":b.id,"token":store.register(b.id,label,room,actor(identity))}
  @app.post("/api/devices/{id}/rotate-token")
- def rotate_token(id:DeviceID,identity:Annotated[dict,Depends(admin)]):return {"id":id,"token":store.rotate_device(id,actor(identity))}
+ def rotate_token(id:DeviceID,identity:Annotated[dict,Depends(staff)]):return {"id":id,"token":store.rotate_device(id,actor(identity))}
  @app.post("/api/agent/{id}/control")
  def control(id:DeviceID,b:Control,token:str=Depends(agent_token)):return store.policy(id,token,b.paused)
  @app.post("/api/agent/{id}/telemetry")
@@ -205,7 +211,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   metrics={k:dev[k] for k in ("cpu","ram","disk","battery","charging","cache_ok","fresh")}
   return settings.advisor.explain(inc["kind"],inc["diagnosis"],metrics)
  @app.post("/api/sim")
- def sim(b:Sim,identity:Annotated[dict,Depends(admin)]):
+ def sim(b:Sim,identity:Annotated[dict,Depends(staff)]):
   if not demo:raise HTTPException(403,"Тестовый стенд отключён")
   store.set_sim(b.device_id,b.mode,actor(identity));return {"ok":True}
  @app.get("/api/label/{id}",dependencies=[Depends(staff)])

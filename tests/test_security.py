@@ -27,11 +27,11 @@ class Access(unittest.TestCase):
    self.assertEqual(self.c.post("/api/checkout",headers=h,json={"device_id":"TEST-01","borrower":"U-01"}).status_code,401)
    self.assertEqual(self.c.post("/api/devices",headers=h,json={"id":"TEST-02","label":"A","room":"A"}).status_code,401)
    self.assertEqual(self.c.post("/api/incidents/1/approve",headers=h,json={}).status_code,401)
- def test_curator_cannot_register_rotate_or_simulate(self):
+ def test_curator_manages_fleet_but_cannot_enable_demo(self):
   h=auth(self.cur)
   self.assertEqual(self.c.get("/api/state",headers=h).json()["staff"],{"id":"alice","role":"curator"})
-  self.assertEqual(self.c.post("/api/devices",headers=h,json={"id":"OTHER","label":"X","room":"A"}).status_code,403)
-  self.assertEqual(self.c.post("/api/devices/TEST-01/rotate-token",headers=h).status_code,403)
+  self.assertEqual(self.c.post("/api/devices",headers=h,json={"id":"OTHER","label":"X","room":"A"}).status_code,200)
+  self.assertEqual(self.c.post("/api/devices/TEST-01/rotate-token",headers=h).status_code,200)
   self.assertEqual(self.c.post("/api/sim",headers=h,json={"device_id":"TEST-01","mode":"normal"}).status_code,403)
  def test_gateway_no_panel_even_admin(self):
   for path in ("/","/static/app.js","/api/state","/health","/api/label/TEST-01"):

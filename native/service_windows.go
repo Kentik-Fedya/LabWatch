@@ -10,7 +10,7 @@ import (
 type monitor struct{root string}
 func (m monitor) Execute(_ []string,in <-chan svc.ChangeRequest, out chan<- svc.Status)(bool,uint32){
  out<-svc.Status{State:svc.StartPending}
- raw,err:=os.ReadFile(filepath.Join(m.root,"device.json"))
+ raw,err:=os.ReadFile(filepath.Join(m.root,"access","device.json"))
  var c Config
  if err!=nil||json.Unmarshal(raw,&c)!=nil||!c.valid(){return false,13}
  ctx,cancel:=context.WithCancel(context.Background());defer cancel()
