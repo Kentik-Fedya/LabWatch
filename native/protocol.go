@@ -9,16 +9,13 @@ import (
  "encoding/json"
  "errors"
  "fmt"
- "io"
- "net/http"
  "os"
  "path/filepath"
  "regexp"
- "time"
 )
 
 const server = "https://labwatch-production.up.railway.app"
-const version = "0.8.0"
+const version = "0.8.1"
 const trailer = "\nLABWATCH-PAIR-V1:"
 const validCache = "LabWatch healthy cache v1\n"
 
@@ -28,8 +25,9 @@ var deviceID = regexp.MustCompile("^[A-Z0-9][A-Z0-9_-]{0,31}$")
 var actionID = regexp.MustCompile("^[a-f0-9]{32}$")
 var conflict = errors.New("Конфликт. Проверьте время Windows, выдачу или активное исправление.")
 var revoked = errors.New("Доступ отозван. Создайте новый установщик в кабинете.")
-var client = &http.Client{Timeout: 10*time.Second, Transport:&http.Transport{Proxy:nil, TLSHandshakeTimeout:5*time.Second},
- CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+const maxReply = 65536
+type transport func(context.Context,string,string,[]byte,string)(int,[]byte,error)
+var requestBytes transport = platformRequest
 
 type Config struct {
  Device string `json:"device"`
@@ -57,22 +55,56 @@ func nonce()string{
  rand.Read(b[:])
  return hex.EncodeToString(b[:])
 }
-func send(ctx context.Context,url string,body any,token string,dest any)error{
- data,err:=json.Marshal(body); if err!=nil{return err}
- req,err:=http.NewRequestWithContext(ctx,"POST",url,bytes.NewReader(data));if err!=nil{return err}
- req.Header.Set("Content-Type","application/json")
- if token!=""{req.Header.Set("Authorization","Bearer "+token)}
- resp,err:=client.Do(req);if err!=nil{return errors.New("Сервер недоступен. Проверьте сеть и системное время.")}
- defer resp.Body.Close()
- switch resp.StatusCode{
- case 200:
+func httpFailure(status int)error{
+ switch status {
+ case 200:return nil
  case 401,403:return revoked
  case 409:return conflict
- case 410:return errors.New("Код уже использован или истёк. Скачайте новый файл из карточки ПК.")
- default:return fmt.Errorf("Сервер вернул HTTP %d",resp.StatusCode)
+ case 410:return errors.New("Код уже использован или истёк. В «Агенты → Управление» выберите «Подключить заново» и скачайте новый файл.")
+ case 407:return errors.New("HTTP 407. Прокси требует входа. Обратитесь к администратору сети.")
+ case 429:return errors.New("HTTP 429. Слишком много запросов. Повторите проверку позже.")
  }
- raw,err:=io.ReadAll(io.LimitReader(resp.Body,65537)); if err!=nil ||len(raw)>65536{return errors.New("Некорректный ответ")}
- return json.Unmarshal(raw,dest)
+ if status>=300&&status<400{return fmt.Errorf("HTTP %d. Получено перенаправление. Проверьте вход в сеть в браузере.",status)}
+ return fmt.Errorf("Сервер вернул HTTP %d",status)
+}
+func readJSON(status int,raw []byte,dest any)error{
+ if err:=httpFailure(status);err!=nil{return err}
+ if len(raw)>maxReply||len(raw)==0||json.Unmarshal(raw,dest)!=nil{
+  return errors.New("Вместо ответа LabWatch получены другие данные. Проверьте доступ к "+server+"/health в браузере.")
+ }
+ return nil
+}
+// A public read-only check, independent of the one-use enrollment code.
+func checkServer(ctx context.Context)(string,error){
+ status,raw,err:=requestBytes(ctx,"GET",server+"/health",nil,"")
+ if err!=nil{return "",err}
+ if status==401||status==403{return "",fmt.Errorf("HTTP %d. Нет доступа к странице проверки LabWatch. Обратитесь к IT.",status)}
+ var health struct{OK bool; Version string}
+ if err=readJSON(status,raw,&health);err!=nil{return "",err}
+ if !health.OK || !regexp.MustCompile("^[0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}$").MatchString(health.Version){
+  return "",errors.New("Сервер не подтвердил готовность LabWatch. Проверьте "+server+"/health.")
+ }
+ return health.Version,nil
+}
+func send(ctx context.Context,url string,body any,token string,dest any)error{
+ data,err:=json.Marshal(body); if err!=nil{return err}
+ status,raw,err:=requestBytes(ctx,"POST",url,data,token)
+ if err!=nil{return err}
+ return readJSON(status,raw,dest)
+}
+// Only report the step and numeric Windows code. Never show request data or headers.
+func networkFailure(step string,code uint32)error{
+ reason:="Не удалось выполнить запрос. Сообщите IT этап и номер ошибки."
+ switch code{
+ case 12007:reason="Windows не нашла адрес сервера (DNS). Проверьте подключение и обратитесь к администратору сети."
+ case 12002:reason="Время ожидания истекло. Проверьте доступ к сайту на этом ПК."
+ case 12029,12030,12032:reason="Не удалось установить или сохранить HTTPS-соединение. Проверьте доступ к сайту через сеть школы."
+ case 12037:reason="Срок действия сертификата не соответствует дате. Проверьте дату и время Windows."
+ case 12038,12045,12057,12170,12175,12179,12157:reason="Windows не подтвердила защищённое соединение (TLS). Проверьте дату и время. Покажите код ошибки администратору."
+ case 12178,12180,12166,12177,12015:reason="Проблема с настройкой прокси Windows. Покажите код администратору сети."
+ case 5:reason="Windows отказала в доступе. Покажите это сообщение администратору."
+ }
+ return fmt.Errorf("%s · WinHTTP %d. %s",step,code,reason)
 }
 func(c Config)valid()bool{return deviceID.MatchString(c.Device)&&tokenID.MatchString(c.Token)}
 func(c Config)post(ctx context.Context,path string,body any,dest any)error{

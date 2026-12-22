@@ -1,7 +1,7 @@
 """Staff API extensions. An agent can only redeem an expiring pairing code."""
 import re
 from typing import Annotated, Literal
-from . import portal,software
+from . import portal,software,__version__
 from pathlib import Path
 from fastapi import Depends, Request
 from fastapi.responses import Response
@@ -76,7 +76,7 @@ def routes(app,store,staff,account,actor,settings,surface):
         # The installer copies only the base executable, discarding the code.
         return Response(SETUP.read_bytes()+TRAILER+b.code.encode("ascii"),
                         media_type="application/octet-stream",
-                        headers={"Content-Disposition":'attachment; filename="LabWatch.exe"'})
+                        headers={"Content-Disposition":f'attachment; filename="LabWatch-{__version__}.exe"' })
 
     @app.get("/api/ai/providers")
     def providers(user:Annotated[dict,Depends(staff)]):

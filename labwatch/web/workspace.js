@@ -18,7 +18,8 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const command='.\\LabWatch.exe install';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.1')+'.exe';
+ const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
  const help='<p>Откройте скачанный файл двойным щелчком и подтвердите установку в Windows. Можно также выполнить команду из папки с файлом в PowerShell от имени администратора.</p>'+
@@ -26,8 +27,11 @@ function deviceSetup(d){
  showDialog(dlgTop('Подключение '+d.id)+
   '<p>Windows 10/11 · x64. Скачайте файл только на нужный ноутбук. Привязка сработает на первом ПК, который активирует код до <strong>'+e(new Date(d.expires*1000).toLocaleTimeString('ru-RU'))+'</strong>.</p>'+
   '<p class="note">Служба LabWatch автоматически запустится вместе с Windows. Она передаёт технические показатели и число системных ошибок. Содержимое файлов, экран и ввод с клавиатуры не собираются.</p>'+
-  '<div class="actions">'+btn('installer',ico('download')+' Скачать LabWatch.exe','','primary')+'</div>'+help+
-  '<p class="small muted">Имя файла должно быть LabWatch.exe. Если уже установлен новый агент, сначала выполните .\\LabWatch.exe remove. Для старого агента v0.6 используйте .\\install-agent.ps1 -Mode Remove из его архива. При блокировке неподписанного файла обратитесь к IT.</p>'+
+  '<div class="actions">'+btn('installer',ico('download')+' Скачать '+filename,'','primary')+btn('pair-new','Новый код',d.id,'flat')+'</div>'+help+
+  '<details><summary>Если сервер недоступен</summary><p>Проверьте связь в PowerShell из папки с файлом. Проверка не расходует код и не устанавливает службу.</p>'+
+  '<div class="code-row"><pre class="secret" id="check-command">.\\'+filename+' check</pre>'+btn('copy','Копировать','check-command','flat')+'</div>'+
+  '<p>Если браузер добавил номер копии, укажите её точное имя. При повторном тайм-ауте сообщите IT номер WinHTTP. Новая загрузка с тем же кодом не продлевает срок.</p></details>'+
+  '<p class="small muted">Используйте последнюю загрузку. Если агент уже установлен, проверьте его статус до переустановки. Для старого агента v0.6 используйте .\\install-agent.ps1 -Mode Remove из его архива. При блокировке неподписанного файла обратитесь к IT.</p>'+
   '<p id="pair-status" class="note">Ожидаем первый замер</p>'+modalMsg);
  const download=$('[data-action="installer"]');
  download.onclick=async ev=>{
@@ -38,7 +42,7 @@ function deviceSetup(d){
    const file=await response.blob();if(!token||!download.isConnected)return;
    if(file.size<1024||await file.slice(0,2).text()!=='MZ')throw Error('Сервер не вернул установщик. Повторите скачивание.');
    const link=document.createElement('a');const fileUrl=URL.createObjectURL(file);
-   link.href=fileUrl;link.download='LabWatch.exe';document.body.append(link);link.click();link.remove();
+   link.href=fileUrl;link.download=filename;document.body.append(link);link.click();link.remove();
    setTimeout(()=>URL.revokeObjectURL(fileUrl),30000);
    modalInfo('Скачивание запущено. После установки удалите скачанный файл.');
   }catch(err){if(download.isConnected)modalInfo(err.message,true)}
@@ -156,7 +160,12 @@ function updateDesk(){
  if(desk.setup&&$('#pair-status')){
   const d=snap.devices.find(x=>x.id===desk.setup.id);
   const accepted=d?.fresh&&d.agent_version&&!d.pair_pending&&d.connected&&d.paired_at>=desk.setup.expires-600;
-  $('#pair-status').textContent=accepted?'Первый замер получен · '+dt(d.last_seen):d?.pair_pending?'Ожидаем установки…':snap.now>=desk.setup.expires&&!(d?.paired_at>=desk.setup.expires-600)?'Срок кода истёк. Откройте карточку ПК и выберите «Подключить заново».':'Ожидаем первый замер…'
+  const remain=Math.max(0,Math.ceil(desk.setup.expires-snap.now));
+  const pending=d?.pair_pending&&remain>0;
+  const used=d?.paired_at>=desk.setup.expires-600;
+  const dl=$('[data-action="installer"]');
+  if(dl&&!pending)dl.disabled=true;
+  $('#pair-status').textContent=accepted?'Первый замер получен · '+dt(d.last_seen):pending?'До истечения кода · '+Math.floor(remain/60)+':'+String(remain%60).padStart(2,'0'):used?'Привязка выполнена. Ожидаем первый замер…':'Код больше не действует. Нажмите «Новый код» и скачайте свежий файл.'
  }
 }
 

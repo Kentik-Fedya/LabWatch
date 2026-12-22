@@ -42,12 +42,20 @@ func cleanup(root string)error{
  for _,p:=range []string{"device.json","LabWatch.exe"}{os.Remove(filepath.Join(root,p))}
  return os.Remove(root)
 }
+func verifyConnection()error{
+ fmt.Println("LabWatch",version,"· проверка",server+"/health")
+ v,err:=checkServer(context.Background())
+ if err!=nil{return fmt.Errorf("Проверка сети до активации: %w",err)}
+ fmt.Println("LabWatch доступен. Сервер",v)
+ return nil
+}
 func install(m *mgr.Mgr,root string)error{
  if _,err:=os.Lstat(root);!os.IsNotExist(err){return errors.New("Папка LabWatch уже существует. Проверьте status. Для повторной установки сначала выполните remove.")}
  if _,err:=os.Lstat(filepath.Join(filepath.Dir(root),"LabWatchAgent","agent-config.json"));!os.IsNotExist(err){return errors.New("Обнаружен агент v0.6. Сначала удалите старую задачу штатным установщиком.")}
  src,err:=os.Executable();if err!=nil{return err}
  file,err:=os.ReadFile(src);if err!=nil{return err}
  exe,code,err:=splitInstaller(file);if err!=nil{return err}
+ if err=verifyConnection();err!=nil{return err}
  if err=protectedDir(root,false,"LS");err!=nil{return err}
  ok:=false
  defer func(){if !ok{cleanup(root)}}()
@@ -68,7 +76,7 @@ func install(m *mgr.Mgr,root string)error{
  if !rebuild(cache){return errors.New("Не удалось создать кеш агента.")}
  fmt.Println("Подключение к",server)
  var c Config
- if err=send(context.Background(),server+"/api/enroll",map[string]string{"code":code},"",&c);err!=nil{return err}
+ if err=send(context.Background(),server+"/api/enroll",map[string]string{"code":code},"",&c);err!=nil{return fmt.Errorf("Привязка ноутбука: %w",err)}
  if !c.valid(){return errors.New("Неверный ответ сервера.")}
  raw,err:=json.Marshal(c);if err!=nil{return err}
  if err=os.WriteFile(filepath.Join(access,"device.json"),raw,0600);err!=nil{return err}
@@ -87,7 +95,8 @@ func run()error{
  service,err:=svc.IsWindowsService();if err!=nil{return err}
  if service{return svc.Run(name,monitor{root})}
  if len(os.Args)==1{return interactive()}
- if len(os.Args)!=2{return errors.New("В PowerShell от имени администратора: .\\LabWatch.exe install | status | apps | remove")}
+ if len(os.Args)==2 && os.Args[1]=="check"{return verifyConnection()}
+ if len(os.Args)!=2{return errors.New("Проверка сети: .\\LabWatch-0.8.1.exe check. От имени администратора: .\\LabWatch-0.8.1.exe install | status | apps | remove")}
  if !windows.GetCurrentProcessToken().IsElevated(){return errors.New("Откройте PowerShell от имени администратора Windows.")}
  m,err:=mgr.Connect();if err!=nil{return err};defer m.Disconnect()
  if os.Args[1]=="install"{return install(m,root)}
