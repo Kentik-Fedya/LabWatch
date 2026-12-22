@@ -57,3 +57,27 @@ class Accounts(unittest.TestCase):
         self.assertEqual(self.post("assistant",dict(device_id="WIN01",checked_at=time.time(),text="Анализ")).status_code,409)
         self.assertEqual(self.client.get("/api/state").status_code,401)
         self.assertEqual(self.client.get("/docs").status_code,404)
+
+    def test_scoped_model_keys(self):
+        from unittest.mock import patch
+        from labwatch.assistant import ModelSettings
+        keys=[secrets.token_urlsafe(34) for i in range(4)]
+        models=self.app.state.models
+        with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
+            res=conn.return_value.getresponse.return_value
+            res.status=200
+            res.read.return_value=b'{"choices":[{"message":{"content":"OK"}}]}'
+            models.import_roles("role-test-1",keys)
+            models.import_roles("role-test-1",keys)
+            self.assertEqual(conn.call_count,4)
+            self.assertTrue(all(k not in str(models.public) for k in keys))
+            data=self.db.db.execute("SELECT value FROM model_settings").fetchone()[0]
+            self.assertTrue(all(k.encode() not in data for k in keys))
+            models=ModelSettings(self.db,None,self.root["Authorization"][7:])
+            self.assertEqual(len(models.operators),2)
+            models.advisor.chat({"question":"test"},models.operators)
+            models.advisor.explain("disk","test",{})
+            headers=[call.args[3]["Authorization"][7:] for call in conn.return_value.request.call_args_list[-4:]]
+            self.assertEqual(headers[-2:],[keys[0],keys[3]])
+            self.assertEqual(set(headers[:2]),set(keys[1:3]))
+            self.assertTrue(self.db.is_internal_key(self.create("testrole","curator")[1]["Authorization"][7:]))

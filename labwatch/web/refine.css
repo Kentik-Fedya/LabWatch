@@ -14,7 +14,8 @@ summary::-webkit-details-marker{display:none}
 summary:before{content:'+';display:inline-block;font-size:19px;line-height:1;color:var(--accent)}
 summary:before,.suggestion .ico:last-child,#add-device svg,[data-action=new-chat] svg{transition:transform .23s ease}
 details[open]>summary:before{transform:rotate(45deg)}
-.suggestion:hover .ico:last-child,#add-device:hover svg,[data-action=new-chat]:hover svg{transform:rotate(90deg)}
+[data-action=nav-devices] svg,[data-action=installer] svg,.send svg,#mini-form svg{transition:transform .23s ease}
+[data-action=nav-devices]:hover svg,[data-action=installer]:hover svg,.send:hover svg,#mini-form button:hover svg,.suggestion:hover .ico:last-child,#add-device:hover svg,[data-action=new-chat]:hover svg{transform:rotate(90deg)}
 .repair-info{display:inline-block;color:var(--muted);font-size:13px;margin:10px 0 0 12px;vertical-align:top;max-width:95%}
 .repair-info summary{color:var(--strong);width:fit-content}
 .check-line:has([name=allow_repair]){display:inline-flex;align-items:center;vertical-align:top;margin-top:10px}

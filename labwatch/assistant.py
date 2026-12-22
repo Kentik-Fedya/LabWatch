@@ -86,10 +86,12 @@ class ModelSettings:
             try:
                 payload=json.loads(self.cipher.decrypt(bytes(row[0])))
                 # Endpoints are not stored or supplied by the browser.
+                keys=payload.pop("specialists",{}) if payload else {}
                 ops=payload.pop("operators",None) if payload else None
                 saved=from_preset(**payload) if payload else None
                 self.operators=checked_operators(saved,ops) if saved else []
                 self.advisor=Advisor(saved)
+                self.advisor.specialists=keys
                 self.advisor.budget=self.budget
                 self.origin="panel" if saved else "off"
             except (InvalidToken,ValueError,TypeError,Fault):
@@ -103,10 +105,61 @@ class ModelSettings:
         return self.advisor.public | (self.budget.state() if self.cipher else {}) | {"ai_origin":self.origin,"ai_checked_at":self.last_check,
                                      "ai_editable":self.cipher is not None,"operators":list(self.operators)}
 
+    def import_roles(self,marker,keys):
+        """One-time server-side setup. No retries on rejection and no prompt data."""
+        if not self.cipher or not re.fullmatch(r"[a-z0-9-]{8,48}",marker) or len(keys)!=4:return
+        if any(not key or self.store.is_internal_key(key) for key in keys):return
+        with self.store.tx() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS ai_setup(marker TEXT PRIMARY KEY)")
+            if not c.execute("INSERT OR IGNORE INTO ai_setup VALUES(?)",(marker,)).rowcount:return
+        models=["deepseek/deepseek-v4-flash","deepseek/deepseek-v4-pro","deepseek/deepseek-v3.2","deepseek/deepseek-v4-flash"]
+        roles=["main",models[1],models[2],"incident"]
+        try:
+            configs=[from_preset("SandBase",m,k) for m,k in zip(models,keys)]
+        except Fault:
+            print("LabWatch roles: invalid configuration",flush=True)
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        def verify(cfg):
+            probe=Advisor(cfg)
+            # Reserve in a deterministic order before launching each request.
+            return probe.chat({"question":"Тест без данных школы. Что сделать при заряде 15%? Одно предложение."})
+        with self.guard,ThreadPoolExecutor(max_workers=4) as pool:
+            jobs={}
+            pending={}
+            for role,cfg in zip(roles,configs):
+                if self.budget.reserve(1):
+                    pending[role]=cfg.api_key
+                    print("LabWatch role",role,"pending until first use within budget",flush=True)
+                    continue
+                jobs[role]=pool.submit(verify,cfg)
+            good={}
+            for role,job in jobs.items():
+                try:result=job.result()
+                except Exception:result={}
+                reason=result.get("reason","")
+                status="OK" if result.get("ai") else next((x for x in ("401","403","402","429","404","400","500","503") if x in reason),"unavailable")
+                print("LabWatch role",role,status,flush=True)
+                if result.get("ai"):good[role]=keys[roles.index(role)]
+            if "main" not in good:return
+            cfg=configs[0]
+            good.pop("main")
+            good.update(pending)
+            names=[m for m in models[1:3] if m in good]
+            self._save(cfg,"server-admin",names,good)
+            advisor=Advisor(cfg)
+            advisor.specialists=good
+            advisor.budget=self.budget
+            self.advisor=advisor
+            self.operators=names
+            self.origin="panel"
+            self.last_check=time.time()
+            print("LabWatch roles saved: main=1 consultants=%d incident=%d"%(len(names),int("incident" in good)),flush=True)
+
     def startup_check(self,marker):
         """One explicit, durable check per operator-selected marker. Never log response text."""
         if not marker or not self.cipher:return
-        live_chat=marker.startswith("chat-")
+        live_chat=marker.startswith(("chat-","main-"))
         if self.origin!="env" and not live_chat:return
         if self.origin not in ("env","panel") or not self.advisor.config:
             print("LabWatch AI check: configuration "+self.origin,flush=True)
@@ -121,7 +174,7 @@ class ModelSettings:
         models=self.operators if marker.startswith("fleet-") else []
         if live_chat:
             print("LabWatch AI chat configuration:",self.origin,"main",self.advisor.config.model,"consultants",len(self.operators),flush=True)
-            result=self.advisor.chat({"question":"Тестовый пример. У ноутбука заряд 15 процентов. Дай короткий совет перед уроком в одном предложении."},self.operators)
+            result=self.advisor.chat({"question":"Тестовый пример. У ноутбука заряд 15 процентов. Дай короткий совет перед уроком в одном предложении."},[] if marker.startswith("main-") else self.operators)
         else:
             result=self.advisor.probe(self.advisor.config,models)
         for option in result.get("opinions",[]):
@@ -132,10 +185,11 @@ class ModelSettings:
         if result["ai"]: self.last_check=stamp
         print("LabWatch AI check:", "OK" if result["ai"] else result["reason"],flush=True)
 
-    def _save(self,cfg,actor,operators=None):
+    def _save(self,cfg,actor,operators=None,specialists=None):
         if not self.cipher:
             raise Fault(403,"Настройки доступны в облачной панели администратора")
         value={"name":cfg.provider,"model":cfg.model,"key":cfg.api_key,"operators":operators} if cfg else {}
+        if specialists and cfg:value["specialists"]=specialists
         body=self.cipher.encrypt(json.dumps(value).encode())
         with self.store.tx() as c:
             c.execute("INSERT OR REPLACE INTO model_settings(id,value) VALUES(1,?)",(body,))
@@ -170,7 +224,8 @@ class ModelSettings:
             if cfg:
                 self._save(cfg,actor,names)
                 self.operators=names
-                self.advisor.config=cfg
+                self.advisor=Advisor(cfg)
+                self.advisor.budget=self.budget
                 self.origin="panel"
             self.last_check=time.time()
             return {"ok":True,"provider":candidate.provider,"model":candidate.model,

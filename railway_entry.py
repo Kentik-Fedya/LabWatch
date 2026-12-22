@@ -85,6 +85,11 @@ def main():
                     print("LabWatch students: removed=%d skipped=%d active=%d curators=%d"%result,flush=True)
             except ValueError:
                 print("LabWatch students: invalid cutoff",flush=True)
+        marker=os.environ.pop("LABWATCH_SETUP_ROLES","")
+        if marker:
+            import threading
+            keys=[os.environ.pop("LABWATCH_AI_SLOT_"+str(i),"") for i in range(1,5)]
+            threading.Thread(target=app.state.models.import_roles,args=(marker,keys),daemon=True).start()
         if os.environ.get("LABWATCH_AI_PROBE"):
             import threading
             threading.Thread(target=app.state.models.startup_check,

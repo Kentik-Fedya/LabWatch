@@ -17,14 +17,15 @@
   box.hidden=!open;orb.setAttribute('aria-expanded',String(open));
   if(open){syncMini();input.focus()}else orb.focus()
  }
- window.resetMini=()=>{box.hidden=root.hidden=true;log.replaceChildren();delete log.dataset.last;input.value='';target.replaceChildren();orb.setAttribute('aria-expanded','false')};
+ window.resetMini=()=>{box.hidden=root.hidden=true;log.replaceChildren();delete log.dataset.last;input.value='';target.replaceChildren();delete target.dataset.items;orb.setAttribute('aria-expanded','false')};
  window.syncMini=()=>{
   root.hidden=!isAdmin();
   if(root.hidden||box.hidden)return;
   const items='<option value="">Все ПК</option>'+snap.devices.map(d=>'<option>'+e(d.id)+'</option>').join('');
-  if(target.innerHTML!==items)target.innerHTML=items;
+  if(target.dataset.items!==items){target.innerHTML=items;target.dataset.items=items}
   target.value=desk.device;target.disabled=desk.aiWait;
   $('#mini-form button').disabled=desk.aiWait;
+  if(desk.device&&!snap.devices.some(d=>d.id===desk.device)){target.add(new Option('ПК недоступен',desk.device,true,true));delete target.dataset.items}
   const html=desk.history.slice(-8).map(m=>'<p class="mine">'+e(m.q)+'</p><p><b>'+e(m.ai?'Луч · '+m.source:m.source)+'</b><br>'+answerText(m.text)+(m.check?'<br>'+e(checkStatus(m.check)):'')+(m.batch?'<br>'+e(batchStatus(m.batch)):'')+(m.reason?'<br>'+e(m.reason):'')+'</p>').join('')+
    (desk.aiWait?'<p class="mine">'+e(desk.pending)+'</p><p>Готовлю ответ…</p>':'');
   const next=html||'<p>'+(snap.ai_model?'Что проверить?':'Локальная диагностика')+'</p>';

@@ -224,7 +224,7 @@ function deskSubmit(f,formID){
    f.reset();notify('Аккаунт создан');await loadPane('settings')
   }
   if(formID==='model-form'){
-   const body={provider:value('provider'),model:value('model'),operators:[]};
+   const body={provider:value('provider'),model:value('model')};
    if(value('api_secret'))body.key=value('api_secret');
    f.elements.api_secret.value='';modalInfo('Проверяю ответ модели…');
    const r=await json('/api/ai/configure',body);hideDialog();desk.mode='main';notify(r.message)

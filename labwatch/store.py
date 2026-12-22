@@ -185,7 +185,7 @@ class Store:
  def is_internal_key(self,token):
   with self.lock:
    value=digest(token)
-   return self.db.execute("SELECT 1 FROM staff WHERE token_hash=? UNION ALL SELECT 1 FROM devices WHERE token_hash=? UNION ALL SELECT 1 FROM pupils WHERE token_hash=? LIMIT 1",(value,value,value)).fetchone() is not None
+   return self.db.execute("SELECT 1 FROM staff WHERE token_hash=? UNION ALL SELECT 1 FROM devices WHERE token_hash=? UNION ALL SELECT 1 FROM pupils WHERE token_hash=? UNION ALL SELECT 1 FROM sessions WHERE hash=? LIMIT 1",(value,value,value,value)).fetchone() is not None
  def policy(self,id,token,agent_paused=True):
   with self.tx() as c:
    self.authorize(id,token)

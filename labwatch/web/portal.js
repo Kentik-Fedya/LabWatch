@@ -17,7 +17,7 @@ function aiSettings(){
    '<label>Провайдер<select name="provider" id="provider">'+options+'</select></label>'+
    '<label>Основная модель<input name="model" required maxlength="200" value="'+e(main)+'" placeholder="ID из каталога"></label>'+
    '<label>Ключ API<input type="password" name="api_secret" autocomplete="new-password" minlength="8" maxlength="2048" placeholder="'+(snap.ai_model?'Оставить текущий ключ':'Вставьте новый ключ')+'" '+(snap.ai_model?'':'required')+'></label>'+
-   '<p class="small muted">Проверка отправит по одному короткому запросу основной модели без данных ПК. Возможна плата. Новый ключ сохранится на сервере после успешной проверки.</p>'+
+   '<p class="small muted">Проверка без данных ПК. Ключ сохранится после ответа модели.</p>'+
    '<button class="primary">Проверить и сохранить</button></form>'+
    (snap.ai_model?'<div class="actions">'+btn('ai-check','Проверить подключение')+btn('ai-off','Отключить ИИ','','danger')+'</div>':'')+modalMsg);
   $('#provider').onchange=ev=>{
@@ -52,7 +52,7 @@ function accountRows(){
   const own=m.id===snap.staff.id;
   const control=own?'Вы':root?'Ключ школы':'';
   return '<div class="account-row"><div><strong>'+e(m.display||m.id)+'</strong><p class="muted small">'+(m.display?e(m.id)+' · ':'')+(m.role==='student'?'Ученик':'Куратор')+(!m.active?' · Доступ отозван':'')+'</p></div>'+
-   (control?'<span class="muted small">'+control+'</span>':'<div>'+btn('rotate-account','Новый ключ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>')+'</div>'
+   (control?'<span class="muted small">'+control+'</span>':'<div>'+btn('rotate-account','Сменить доступ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>')+'</div>'
  }).join('')
 }
 function showKey(r){
@@ -63,7 +63,7 @@ function settings(){
  const style=panel('Оформление','<div class="panel-body"><p class="muted">Тема сохраняется для вашего аккаунта.</p><div class="swatches">'+colors+'</div></div>');
  if(!isAdmin())return style;
  const ai=panel('Помощник','<div class="panel-body"><div class="account-row"><div><p class="muted small">Основная модель</p><strong>'+e(modelName(snap.ai_model))+'</strong></div><span class="muted">'+e(snap.ai_provider||'Без API')+'</span></div>'+
-  '<p class="small muted">'+(snap.ai_origin==='locked'?'Ключ недоступен. Добавьте его заново.':snap.ai_checked_at?'Последняя проверка · '+dt(snap.ai_checked_at):'Проверьте доступность моделей в настройках.')+'</p>'+
+  '<p class="small muted">'+(snap.ai_origin==='locked'?'Ключ недоступен. Добавьте его заново.':snap.ai_checked_at?'Последняя проверка · '+dt(snap.ai_checked_at):'Подключение не подтверждено')+'</p>'+
   (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить подключение')+'</div>':'')+'</div>');
  const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(snap.staff.display||snap.staff.id)+'"></label><button class="secondary">Сохранить</button></form></div>');
  const people=panel('Аккаунты','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Роль<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option></select></label><label>Имя<input name="display" maxlength="60" required autocomplete="off"></label></div>'+
@@ -98,7 +98,7 @@ function assistant(){
  '<div id="answers" role="log" aria-live="polite"><div class="chat-column">'+(thread||desk.aiWait?thread:intro)+
  (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+ico('brand')+' '+(desk.mode==='main'||desk.mode==='local'?'Готовлю ответ…':'Собираю мнения моделей…')+'</div>':'')+'</div></div>'+
  '<div class="composer-area"><form id="assistant-form" class="composer"><textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="3500" rows="2" placeholder="Задайте вопрос или опишите задачу…" required>'+e(desk.question)+'</textarea><div>'+
- '<span class="hint">Shift + Enter для переноса</span>'+
+ '<span class="hint"></span>'+
  '<button type="submit" class="primary send" aria-label="Отправить" '+(desk.aiWait?'disabled':'')+'>'+ico('send')+'</button></div></form>'+
  '<p class="small muted" id="privacy-tip">'+e(privacyText())+'</p></div></section>'
 }
@@ -213,6 +213,7 @@ async function sendChat(q,checkedAt=null){
  const req={device_id:desk.device||null,text:q,external:!!snap.ai_model&&desk.mode!=='local',
   advisers:desk.mode==='local'?'main':desk.mode,thread_id:desk.thread,remember:!!snap.ai_editable};
  if(checkedAt!==null)req.checked_at=checkedAt;
+ if(req.external&&snap.operators?.length&&/^второе мнение\s*[:.,]?\s+/iu.test(q))req.advisers='all';
  if(!req.remember)req.history=desk.history.slice(-4).filter(m=>m.ai).map(m=>m.q);
  desk.question='';desk.pending=q;desk.aiWait=true;clearError();if(page==='assistant')render();else window.syncMini?.();
  try{
@@ -264,7 +265,7 @@ function handlePortal(a,id,t){
   }
   if(a==='revoke-account'||a==='rotate-account'){
    const rotate=a==='rotate-account';
-   if(!confirm((rotate?'Выдать новый ключ для ':'Отозвать доступ для ')+id+'? Прежний ключ перестанет действовать. История диалогов останется недоступной с новым ключом.'))return;
+   if(!confirm((rotate?'Выдать новый ключ для ':'Отозвать доступ для ')+id+'? Прежние пароль, ключ и сессии перестанут действовать.'))return;
    const r=await json('/api/accounts/'+encodeURIComponent(id)+'/'+(rotate?'rotate':'revoke'),{});
    if(rotate)showKey(r);else notify('Доступ отозван');
    await loadPane('settings');return

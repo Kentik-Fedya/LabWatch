@@ -193,6 +193,7 @@ def parse_answer(cfg, data, limit=MAX_ANSWER):
 class Advisor:
     def __init__(self, config=None):
         self.config = config
+        self.specialists = {}
         self.lock = threading.Lock()
         self.chat_slots = threading.BoundedSemaphore(3)
         self.budget = None
@@ -217,7 +218,10 @@ class Advisor:
                 "cache": "Проверьте, доступен ли агент и разрешено ли восстановление собственного кеша. Сначала верните выданное устройство. При неуспехе передайте IT.",
             }
             return {"text":diagnosis+"\n\nЧто проверить: "+checks.get(kind,"Уточните состояние устройства у IT.")+"\n\n"+reason, "source":"Правила LabWatch", "ai":False}
-        return self._request(self.config, fallback, kind, diagnosis, metrics)
+        cfg=self.config
+        if cfg and cfg.provider=="SandBase" and "incident" in self.specialists:
+            cfg=replace(cfg,api_key=self.specialists["incident"])
+        return self._request(cfg, fallback, kind, diagnosis, metrics)
 
     def chat(self,context,operators=()):
         return self._request(self.config, self._failure, custom=context,operators=operators)
@@ -253,13 +257,14 @@ class Advisor:
                     return fallback("Достигнут лимит 30 запросов ИИ за день в этом процессе.")
                 self.last_request,self.request_count=now,self.request_count+cost
             notes=[]
+            keys=self.specialists if cfg is self.config and cfg.provider=="SandBase" else {}
             if operators:
                 def consult(item):
                     i,model=item
                     prompt=("Оцени по фактам состояние техники и возможные причины." if not i else
                             "Независимо проверь неопределённости и безопасные следующие шаги для куратора.")
                     data=custom if probe else {**custom,"task":prompt}
-                    return self._call(replace(cfg,model=model),self._failure,"","",None,data,probe)
+                    return self._call(replace(cfg,model=model,api_key=keys.get(model,cfg.api_key)),self._failure,"","",None,data,probe)
                 # All requests share the same configured endpoint, budget and conversation scope.
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     for model,r in zip(operators,pool.map(consult,enumerate(operators))):
@@ -297,8 +302,10 @@ class Advisor:
                                               timeout=20, context=ssl.create_default_context())
             conn.request("POST", url.path, json.dumps(payload,ensure_ascii=False).encode(), headers)
             resp = conn.getresponse()
-            if resp.status in (401,403):
-                return fallback(f"Провайдер {cfg.provider} отклонил ключ или доступ. Проверьте, что ключ выпущен именно этим провайдером (например, ключ SandBase работает только с провайдером SandBase), и выберите правильного провайдера в настройках.")
+            if resp.status==401:
+                return fallback(f"{cfg.provider} не принял ключ (401). Обновите его в настройках."+(" Для ключа SandBase выберите SandBase." if cfg.provider=="DeepSeek" else ""))
+            if resp.status==403:
+                return fallback(f"{cfg.provider} запретил запрос (403). Проверьте права ключа и доступ к модели.")
             if resp.status == 429:
                 return fallback("Провайдер ограничил частоту запросов или исчерпан лимит.")
             if resp.status == 402:

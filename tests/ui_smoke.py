@@ -255,6 +255,10 @@ def main():
                 expect(p.locator("details.opinion")).to_have_count(2)
                 p.locator("details.opinion summary").last.click()
                 expect(p.locator("details.opinion div").last).to_be_visible()
+                p.locator("#ask-text").fill("Второе мнение по диагностике")
+                p.locator("#ask-text").press("Enter")
+                expect(p.locator(".turn")).to_have_count(2)
+                assert len(sent)==2 and sent[-1]["advisers"]=="all"
                 p.unroute("**/api/assistant",mock_reply)
                 p.unroute("**/api/state",state_with_models)
                 p.evaluate("() => refresh(true)")

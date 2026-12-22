@@ -32,7 +32,7 @@ class Budget:
             used=row["used"] if day==row["day"] else 0
             recent=row["recent"] if minute==row["minute"] else 0
             if row["cap"] and used+cost>row["cap"]:
-                return f"Лимит LabWatch на сегодня: {used} из {row['cap']}. Требуется {cost}. Выберите меньше моделей или измените лимит в Настройках."
+                return f"Лимит LabWatch на сегодня: {used} из {row['cap']}. Требуется {cost}. Следующее обновление в 03:00 по Москве."
             if recent+cost>20:
                 return "Слишком много обращений за минуту. Повторите в следующую минуту."
             c.execute("UPDATE ai_budget SET day=?,used=?,minute=?,recent=? WHERE id=1",

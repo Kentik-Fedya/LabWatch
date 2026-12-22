@@ -16,11 +16,11 @@ const uiIcons={
  history:'<path d="M3 4v5h5M4 8a9 9 0 1 1-1 7M12 7v5l3 2"/>',
  assistantNew:'<path d="M5 18l-2 3 6-1h8a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v7q0 3 2 4zM7 10h10M7 14h6"/>',
  team:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 3.5a4 4 0 0 1 0 7.5m2 3a5 5 0 0 1 4 5v2"/>',
- issued:'<path d="M12 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-6m-9 1Q11 6 21 6m-4-4 4 4-4 4"/>',
+ issued:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 12l3 3 6-6"/>',
  person:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19q7-9 14 0"/>',
- plus:'<path d="M3 12h18M12 3v18"/>',right:'<path d="M3 12h17m-6-6 6 6-6 6"/>',
- logout:'<path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5m-1-9h12m-5-5 5 5-5 5"/>',
- download:'<path d="M12 3v12m-5-5 5 5 5-5M3 16v4h18v-4"/>',
+ plus:'<path d="M3 12h18M12 3v18"/>',right:'<path d="M3 12h18M12 3v18"/>',
+ logout:'<path d="M6 5a9 9 0 1 0 12 0M12 2v10"/>',
+ download:'<path d="M12 3v11M6.5 8.5h11M3 16v4h18v-4"/>',
  battery:'<rect x="1" y="6" width="19" height="12" rx="2"/><path d="M23 10v4"/><rect x="4" y="9" width="11" height="6" rx=".7" fill="currentColor" stroke="none"/>'
 };
 function overview(){
@@ -32,7 +32,7 @@ function overview(){
  '<section class="first-run">'+ico('devices')+'<div><h2>Подключите первый ноутбук</h2><p>'+(isAdmin()?'Введите ID и кабинет. Скачайте персональный файл для Windows и запустите его на учебном ПК.':'Попросите администратора подключить ноутбук. После первого замера здесь появятся показатели.')+'</p></div></section>';
  const loans=snap.loans.filter(l=>l.returned==null);
  const current=loans.length?panel('На руках · '+loans.length,'<div class="panel-body">'+loans.slice(0,6).map(l=>'<div class="account-row"><strong>'+e(l.device_id)+'</strong><span>'+e(l.borrower)+'</span><span>'+dt(l.opened)+' МСК</span></div>').join('')+'</div>','<button class="link-button" data-action="nav" data-page="checkout">Вся история</button>'):'';
- return stats()+pupilReports()+current+band+(snap.devices.length?panel('Устройства',tableDevices(snap.devices.slice(0,8)),btn('nav-devices','Все устройства '+ico('right'),'','link-button')):'')+
+ return stats()+pupilReports()+current+band+(snap.devices.length?panel('Устройства',tableDevices(snap.devices.slice(0,8)),btn('nav-devices','Все устройства '+ico('plus'),'','link-button')):'')+
  (snap.devices.length?panel('Активные инциденты',tableInc(active().slice(0,8))):'')
 }
 function stats(){
