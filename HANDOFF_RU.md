@@ -31,12 +31,12 @@
 
 - `labwatch/store.py`, `panel.py`: смена названия и кабинета (`POST /api/devices/{id}/edit`), расширенная телеметрия и её очистка при смене токена/перепривязке, хранение журнала замеров 1 сутки и аудита 180 дней.
 - `labwatch/web/workspace.js`, `app.js`: кнопка «Название и кабинет», отображение Windows/uptime/сети/программ в карточке.
-- `tests/test_hardening.py`: 13 регрессионных тестов.
+- `tests/test_hardening.py`: 14 регрессионных тестов.
 
 ## Проверено реально
 
 ```sh
-python3 -B -m unittest discover -s tests -p 'test_*.py'   # 110 тестов, OK
+python3 -B -m unittest discover -s tests -p 'test_*.py'   # 111 тестов, OK
 node tests/ui_logic.js                                     # PASS
 cd native && go test ./...                                 # OK
 GOOS=windows GOARCH=amd64 go vet ./...
