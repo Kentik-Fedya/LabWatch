@@ -18,7 +18,7 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.6')+'.exe';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.7')+'.exe';
  const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
@@ -214,6 +214,13 @@ function deskSubmit(f,formID){
   }
   if(formID==='pair-form'){
    const r=await json('/api/devices/'+encodeURIComponent(f.dataset.id)+'/pair',{allow_repair:data.has('allow_repair')});deviceSetup(r)
+  }
+  if(formID==='role-form'){
+   const role=value('role');
+   if(!confirm('Назначить роль «'+roleLabel[role]+'»? Пользователю потребуется войти заново.'))return;
+   const result=await json('/api/accounts/'+encodeURIComponent(f.dataset.id)+'/role',{role});
+   hideDialog();if(result.key)showKey(result);else notify('Роль изменена. Логин и пароль сохранены.');
+   await loadPane('settings');return
   }
   if(formID==='profile-form'){
    await json('/api/profile',{display:value('display')});notify('Имя сохранено');return

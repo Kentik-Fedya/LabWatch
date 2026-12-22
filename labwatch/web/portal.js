@@ -45,18 +45,20 @@ async function loadPane(section){
   }
  }catch(err){if(current===desk&&page===section)notify(err.message,true)}
 }
+const roleLabel={student:'Ученик',curator:'Куратор',director:'Директор'};
+const ownerAccount=()=>['railway-admin','bootstrap'].includes(snap.staff.id);
 function accountRows(){
  if(!desk.members)return '<p class="muted">Получаю список…</p>';
  return desk.members.map(m=>{
   const root=['railway-admin','bootstrap'].includes(m.id);
   const own=m.id===snap.staff.id;
-  const control=own?'Вы':root?'Ключ школы':'';
-  return '<div class="account-row"><div><strong>'+e(m.display||m.id)+'</strong><p class="muted small">'+(m.display?e(m.id)+' · ':'')+(m.role==='student'?'Ученик':'Куратор')+(!m.active?' · Доступ отозван':'')+'</p></div>'+
-   (control?'<span class="muted small">'+control+'</span>':'<div>'+btn('rotate-account','Сменить доступ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>')+'</div>'
+  const control=own?'Вы':root?'Владелец':m.role==='director'&&!ownerAccount()?'Только просмотр':'';
+  return '<div class="account-row"><div><strong>'+e(m.display||m.id)+'</strong><p class="muted small">'+(m.display?e(m.id)+' · ':'')+roleLabel[m.role]+(!m.active?' · Доступ отозван':'')+'</p></div>'+
+   (control?'<span class="muted small">'+control+'</span>':'<div>'+(m.active&&ownerAccount()?btn('edit-role','Роль',m.id,'flat btn-sm'):'')+btn('rotate-account','Сменить доступ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>')+'</div>'
  }).join('')
 }
 function showKey(r){
- showDialog(dlgTop('Личный ключ · '+r.id)+'<p>'+(r.role==='student'?'Ученику будут видны только его выдачи.':'Куратор сможет управлять всеми устройствами и доступом.')+' Скопируйте ключ сейчас и передайте лично. Повторно он не отображается.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg)
+ showDialog(dlgTop('Личный ключ · '+r.id)+'<p>'+(r.role==='student'?'Ученику будут видны только его выдачи.':r.role==='director'?'Директору доступна только сводка.':'Куратор может управлять техникой и аккаунтами.')+' Скопируйте ключ сейчас и передайте лично. Повторно он не отображается.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg)
 }
 function settings(){
  const colors=Object.entries(themes).map(([v,title])=>'<button class="swatch swatch-'+v+'" type="button" data-action="theme" data-id="'+v+'" aria-pressed="'+(v===snap.theme)+'"><span></span>'+title+'</button>').join('');
@@ -65,8 +67,8 @@ function settings(){
  const ai=panel('Помощник','<div class="panel-body"><div class="account-row"><div><p class="muted small">Основная модель</p><strong>'+e(modelName(snap.ai_model))+'</strong></div><span class="muted">'+e(snap.ai_provider||'Без API')+'</span></div>'+
   '<p class="small muted">'+(snap.ai_origin==='locked'?'Ключ недоступен. Добавьте его заново.':snap.ai_checked_at?'Последняя проверка · '+dt(snap.ai_checked_at):'Подключение не подтверждено')+'</p>'+
   (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить подключение')+'</div>':'')+'</div>');
- const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(snap.staff.display||snap.staff.id)+'"></label><button class="secondary">Сохранить</button></form></div>');
- const people=panel('Аккаунты','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Роль<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option></select></label><label>Имя<input name="display" maxlength="60" required autocomplete="off"></label></div>'+
+ const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(snap.staff.display||snap.staff.id)+'"></label><button class="secondary">Сохранить</button></form><div class="actions">'+btn('director-mode','Режим директора','','flat')+'</div></div>');
+ const people=panel('Аккаунты','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Роль<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option>'+(ownerAccount()?'<option value="director">Директор</option>':'')+'</select></label><label>Имя<input name="display" maxlength="60" required autocomplete="off"></label></div>'+
  '<div class="form-row"><label>Логин<input name="username" maxlength="32" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="ivan08" autocomplete="off"></label><label>Пароль<input name="password" type="password" required minlength="10" maxlength="128" placeholder="От 10 символов" autocomplete="new-password"></label></div><button class="primary">Создать аккаунт</button></form><div id="members">'+accountRows()+'</div></div>');
  return '<div class="preferences"><div>'+profile+style+ai+'</div>'+people+'</div>'
 }
@@ -80,7 +82,7 @@ function software(){
  panel('Заявки','<div class="panel-body">'+(rows||'<p class="muted">'+(desk.jobs?'Пока нет заявок.':'Загружаю…')+'</p>')+'</div>',btn('refresh-apps','Обновить','','flat btn-sm'))
 }
 function newChat(device=''){
- desk.turn++;desk.thread=null;desk.history=[];desk.device=device;desk.question='';desk.pending='';desk.aiWait=false;
+ desk.turn++;desk.chatError='';desk.thread=null;desk.history=[];desk.device=device;desk.question='';desk.pending='';desk.aiWait=false;
  if(!['local','main'].includes(desk.mode))desk.mode='main'
 }
 function privacyText(){return 'Не вводите персональные данные.'}
@@ -88,20 +90,21 @@ function assistant(){
  const selected=desk.device;
  const targets='<option value="">Все ПК</option>'+snap.devices.map(d=>'<option value="'+e(d.id)+'" '+(selected===d.id?'selected':'')+'>'+e(d.id)+' · '+e(d.room)+'</option>').join('');
  desk.mode=snap.ai_model?'main':'local';
- const intro='<div class="chat-welcome"><h2>'+(selected?'Разберёмся с '+e(selected):'Что проверить?')+'</h2>'+
- '<div class="prompts">'+
- (selected?['Покажи ошибки '+selected,'Проверь '+selected,'Установи VS Code на '+selected]:['Какие ноутбуки готовы к выдаче?','Проверь все ПК','Установи VS Code на все ПК']).map((q,i)=>btn('suggest',ico(['devices','nodes','software'][i])+'<span>'+e(q)+'</span>'+ico('plus'),q,'suggestion')).join('')+'</div></div>';
+ const empty=!desk.history.length&&!desk.aiWait;
+ const examples=selected?['Проверь '+selected,'Покажи ошибки '+selected]:snap.devices.length?['Какие ноутбуки готовы к выдаче?','Проверь все ПК']:['Как подключить ноутбук?','Как выдать ноутбук ученику?'];
+ const intro='<div class="chat-welcome"><h2>'+(selected?'Что узнать о '+e(selected)+'?':'Чем помочь?')+'</h2></div>';
+ const prompts='<div class="prompts">'+examples.map(q=>btn('suggest',e(q),q,'suggestion')).join('')+'</div>';
+ const context=snap.devices.length||selected?'<header class="context-bar"><div>'+ico('devices')+'<select id="assistant-device" aria-label="Выбрать ноутбук" '+(desk.aiWait?'disabled':'')+'>'+targets+'</select></div>'+
+ (selected?btn('device','Карточка ПК',selected,'link-button btn-sm'):'')+'</header>':'';
  const thread=desk.history.map(turnHtml).join('');
- return '<section class="conversation"><header class="context-bar"><div>'+ico('devices')+'<select id="assistant-device" aria-label="Контекст диалога" '+(desk.aiWait?'disabled':'')+'>'+targets+'</select></div>'+
- (selected?btn('device','Карточка ПК',selected,'link-button btn-sm'):'')+
- '<span class="conversation-name">'+e(desk.history[0]?.q||'Новый диалог')+'</span>'+'</header>'+
- '<div id="answers" role="log" aria-live="polite"><div class="chat-column">'+(thread||desk.aiWait?thread:intro)+
- (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+ico('brand')+' '+(desk.mode==='main'||desk.mode==='local'?'Готовлю ответ…':'Собираю мнения моделей…')+'</div>':'')+'</div></div>'+
- '<div class="composer-area"><form id="assistant-form" class="composer"><textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="3500" rows="2" placeholder="Задайте вопрос или опишите задачу…" required>'+e(desk.question)+'</textarea><div>'+
- '<span class="hint"></span>'+
- '<button type="submit" class="primary send" aria-label="Отправить" '+(desk.aiWait?'disabled':'')+'>'+ico('send')+'</button></div></form>'+
- '<p class="small muted" id="privacy-tip">'+e(privacyText())+'</p></div></section>'
+ return '<section class="conversation '+(empty?'is-empty':'')+'">'+context+
+ '<div id="answers" role="log" aria-live="polite"><div class="chat-column">'+(empty?intro:thread)+
+ (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+typingDots()+' Готовлю ответ</div>':'')+'</div></div>'+
+ '<div class="composer-area"><form id="assistant-form" class="composer"><textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="3500" rows="1" placeholder="Напишите Лучу…" required>'+e(desk.question)+'</textarea>'+
+ '<button type="submit" class="primary send" aria-label="Отправить" '+(desk.aiWait?'disabled':'')+'>'+ico('send')+'</button></form>'+
+ (empty?prompts:'')+'<p class="small muted" id="privacy-tip">'+e(privacyText())+'</p></div></section>'
 }
+function typingDots(){return '<span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>'}
 function inlineMd(s){
  return e(s).replace(/\*\*([^*\n]{1,250})\*\*/g,'<strong>$1</strong>').replace(/\x60([^\x60\n]{1,300})\x60/g,'<code>$1</code>')
 }
@@ -189,7 +192,7 @@ function turnHtml(m,i){
  '<div class="actions">'+(!m.confirmed&&p.expires>snap.now?btn('approve-app','Подтвердить заявку',p.id,'primary btn-sm'):'<span class="muted small">'+(m.confirmed?'Заявка создана':'Срок плана истёк или он уже отправлен')+'</span>')+btn('open-jobs','К установкам','','link-button btn-sm')+'</div></div>':'';
  const d=m.device||m.check;
  const help=m.check||m.incidents?.length?'<div data-diagnosis="'+i+'">'+diagnosisCards(m)+'</div>':'';
- return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+ico('brand')+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
+ return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+ico('assistantNew')+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
  '<div class="bot-text" id="answer-'+i+'">'+answerText(m.text)+'</div>'+opinions+plan+help+
  (m.batch?.targets?.length?'<p class="check-status" data-batch="'+i+'">'+e(batchStatus(m.batch))+'</p>':'')+
  (m.check?'<p class="check-status" data-check="'+e(m.check)+'">'+e(checkStatus(m.check))+'</p>':'')+
@@ -205,7 +208,7 @@ function positionChat(){
 }
 function growText(el){
  if(!el)return;
- el.style.height='auto';el.style.height=Math.min(170,Math.max(58,el.scrollHeight))+'px'
+ el.style.height='auto';el.style.height=Math.min(150,Math.max(40,el.scrollHeight))+'px'
 }
 async function sendChat(q,checkedAt=null){
  if(!q||desk.aiWait)return;
@@ -215,7 +218,7 @@ async function sendChat(q,checkedAt=null){
  if(checkedAt!==null)req.checked_at=checkedAt;
  if(req.external&&snap.operators?.length&&/^второе мнение\s*[:.,]?\s+/iu.test(q))req.advisers='all';
  if(!req.remember)req.history=desk.history.slice(-4).filter(m=>m.ai).map(m=>m.q);
- desk.question='';desk.pending=q;desk.aiWait=true;clearError();if(page==='assistant')render();else window.syncMini?.();
+ desk.question='';desk.pending=q;desk.aiWait=true;desk.chatError='';clearError();if(page==='assistant')render();else window.syncMini?.();
  try{
   const result=await json('/api/assistant',req);
   if(current!==desk||seq!==desk.turn)return;
@@ -225,7 +228,7 @@ async function sendChat(q,checkedAt=null){
   }
   if(result.check||result.batch||result.incidents?.length||req.external)await refresh(false)
  }catch(err){
-  if(current===desk&&seq===desk.turn){desk.question=desk.question||q;notify(err.message,true)}
+  if(current===desk&&seq===desk.turn){desk.question=desk.question||q;desk.chatError=err.message;notify(err.message,true)}
  }finally{
   if(current===desk&&seq===desk.turn){
    desk.aiWait=false;desk.pending='';window.syncMini?.();autoReview();
@@ -241,6 +244,24 @@ async function dialogList(){
  (dialogs.map(t=>'<div class="account-row"><div>'+btn('open-chat',e(t.title),t.id,'link-button')+'<p class="muted small">'+dt(t.updated)+' · '+e(t.device||'Все ПК')+'</p></div>'+btn('delete-chat',ico('trash')+' Удалить',t.id,'flat btn-sm')+'</div>').join('')||'<p class="empty">Сохранённых диалогов нет.</p>')+modalMsg)
 }
 function handlePortal(a,id,t){
+ if(a==='director-mode'){
+  if(confirm('Открыть сводку без прав управления? Для возврата в кабинет куратора потребуется повторный вход.')){
+   actionWork(async()=>{
+    const r=await json('/api/director-session',{});
+    lock();token=r.session;lastActivity=Date.now();await refresh(true)
+   })
+  }
+  return true
+ }
+ if(a==='edit-role'){
+  const m=desk.members.find(x=>x.id===id);
+  showDialog(dlgTop('Роль · '+id)+'<form id="role-form" class="stack" data-id="'+e(id)+'"><label>Роль<select name="role">'+Object.entries(roleLabel).map(([v,label])=>'<option value="'+v+'" '+(m.role===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p class="muted small" id="role-info"></p><button class="primary">Сохранить роль</button></form>'+modalMsg);
+  const sel=$('#role-form select');
+  sel.onchange=()=>{
+   $('#role-info').textContent={curator:'Управление устройствами, аккаунтами и ИИ.',director:'Только сводка по кабинетам и проблемам.',student:'Выдача и возврат своего ноутбука.'}[sel.value];
+   $('#role-form button').disabled=sel.value===m.role
+  };sel.onchange();return true
+ }
  if(a==='new-chat'){newChat(desk.device);render();$('#ask-text').focus();return true}
  if(a==='suggest'){desk.question=$('#ask-text').value=id;growText($('#ask-text'));$('#ask-text').focus();return true}
  if(a==='open-jobs'){go('software');return true}

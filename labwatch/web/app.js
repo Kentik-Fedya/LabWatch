@@ -18,7 +18,7 @@ async function api(path,body,opts={}){
  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),path.includes('ai/')||path.includes('assistant')||path.includes('explain')?45000:20000);
  let response;try{response=await fetch(path,{signal:ctrl.signal,method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),...opts})}catch(err){throw new Error(err.name==='AbortError'?'Сервер долго отвечает. Проверьте результат перед повтором.':'Нет связи с LabWatch. Проверьте подключение.')}finally{clearTimeout(timer)}
  if(epoch!==generation||sentToken!==token)throw new Error('Сеанс завершён');
- if(response.status===401){lock();const message='Войдите с действующим личным ключом';$('#login-error').textContent=message;throw new Error(message)}
+ if(response.status===401){lock();const message='Войдите с действующим личным ключом или паролем';$('#login-error').textContent=message;throw new Error(message)}
  if(!response.ok){let detail;try{detail=(await response.json()).detail}catch{detail='HTTP '+response.status}throw new Error(typeof detail==='string'?detail:'Проверьте введённые данные')}
  return response;
 }
@@ -39,7 +39,7 @@ const active=()=>snap.incidents.filter(i=>i.resolved==null);
 function incStatus(i){if(i.resolved!=null)return 'resolved';if(i.job&&['queued','running','verify','failed'].includes(i.job.status))return i.job.status;if(i.human)return 'human';return i.kind==='offline'?'offline':'attention'}
 function showDialog(html){$('#dialog-content').innerHTML=html;const d=$('#dialog');if(!d.open)d.showModal()}
 function hideDialog(){desk.detail=null;desk.setup=null;if($('#dialog').open)$('#dialog').close()}
-function dlgTop(title){return '<div class="dialog-top"><h2 id="modal-heading">'+e(title)+'</h2><button class="close" data-action="close" aria-label="Закрыть">×</button></div>'}
+function dlgTop(title){return '<div class="dialog-top"><h2 id="modal-heading">'+e(title)+'</h2><button class="close" data-action="close" aria-label="Закрыть">'+ico('close')+'</button></div>'}
 
 function tableInc(list){return '<div class="table-wrap"><table><thead><tr><th>Время</th><th>Устройство</th><th>Кабинет</th><th>Описание</th><th>Статус</th><th>Действие</th></tr></thead><tbody>'+list.map(i=>'<tr><td>'+dt(i.opened)+'</td><td class="device-id">'+e(i.device_id)+'</td><td>'+e(i.room)+'</td><td>'+e(i.title)+'</td><td>'+badge(incStatus(i))+'</td><td><button class="secondary btn-sm" data-action="incident" data-id="'+i.id+'">Открыть</button></td></tr>').join('')+'</tbody></table>'+(!list.length?'<div class="empty">Нет инцидентов в этом списке.</div>':'')+'</div>'}
 function localReadiness(){
@@ -63,7 +63,7 @@ function readiness(){
  return panel('Требования к занятию',body);
 }
 function incidents(){let list=onlyOpen?active():snap.incidents;return pupilReports()+panel('Инциденты',tableInc(list),'<button class="secondary btn-sm" data-action="toggle-inc">'+(onlyOpen?'Показать историю':'Только активные')+'</button>')}
-function journal(){let names={reports_archived:'Обращения снятого с учёта ПК в архиве',pupil_report:'Обращение ученика',pupil_resolved:'Обращение закрыто',ai_budget:'Изменён лимит ИИ',removed:'Удаление из парка',software_plan:'Заявка на установку',software_result:'Результат установки',pair_requested:'Код подготовлен',paired:'Агент подключён',device_edited:'Изменены название или кабинет',command_queued:'Команда поставлена',command_started:'Команда выполняется',command_result:'Результат команды',command_cancelled:'Команда отменена',check_requested:'Запрошена диагностика',check_completed:'Диагностика получена',detached:'Доступ отозван',paused:'Сбор приостановлен',resumed:'Сбор возобновлён',model_changed:'Настройки ИИ',registered:'Регистрация',incident_open:'Обнаружен инцидент',incident_resolved:'Инцидент закрыт',recovery_approved:'Исправление одобрено',recovery_started:'Исправление запущено',recovery_result:'Результат агента',recovery_timeout:'Тайм-аут',escalated:'Передано человеку',checkout:'Выдача',checkout_manual:'Ручная выдача',return:'Возврат',simulation:'Сценарий',staff_issued:'Ключ сотрудника выдан',staff_revoked:'Ключ сотрудника отозван',device_token_rotated:'Токен устройства сменён',power_suspending:'Переход ко сну',power_resumed:'Пробуждение',power_telemetry_restored:'Телеметрия восстановлена',demo_seeded:'Создан стенд'};return panel('Журнал действий','<div class="table-wrap"><table><thead><tr><th>Время</th><th>Источник</th><th>Событие</th><th>Устройство</th><th>Подробности</th></tr></thead><tbody>'+snap.audit.map(a=>'<tr><td>'+dt(a.at)+'</td><td>'+e(a.actor)+'</td><td>'+e(names[a.event]||a.event)+'</td><td>'+e(a.device_id||'—')+'</td><td>'+e(a.detail)+'</td></tr>').join('')+'</tbody></table>'+(!snap.audit.length?'<div class="empty">Журнал пуст.</div>':'')+'</div>')}
+function journal(){let names={director_view:'Режим директора',role_changed:'Роль изменена',reports_archived:'Обращения снятого с учёта ПК в архиве',pupil_report:'Обращение ученика',pupil_resolved:'Обращение закрыто',ai_budget:'Изменён лимит ИИ',removed:'Удаление из парка',software_plan:'Заявка на установку',software_result:'Результат установки',pair_requested:'Код подготовлен',paired:'Агент подключён',device_edited:'Изменены название или кабинет',command_queued:'Команда поставлена',command_started:'Команда выполняется',command_result:'Результат команды',command_cancelled:'Команда отменена',check_requested:'Запрошена диагностика',check_completed:'Диагностика получена',detached:'Доступ отозван',paused:'Сбор приостановлен',resumed:'Сбор возобновлён',model_changed:'Настройки ИИ',registered:'Регистрация',incident_open:'Обнаружен инцидент',incident_resolved:'Инцидент закрыт',recovery_approved:'Исправление одобрено',recovery_started:'Исправление запущено',recovery_result:'Результат агента',recovery_timeout:'Тайм-аут',escalated:'Передано человеку',checkout:'Выдача',checkout_manual:'Ручная выдача',return:'Возврат',simulation:'Сценарий',staff_issued:'Ключ сотрудника выдан',staff_revoked:'Ключ сотрудника отозван',device_token_rotated:'Токен устройства сменён',power_suspending:'Переход ко сну',power_resumed:'Пробуждение',power_telemetry_restored:'Телеметрия восстановлена',demo_seeded:'Создан стенд'};return panel('Журнал действий','<div class="table-wrap"><table><thead><tr><th>Время</th><th>Источник</th><th>Событие</th><th>Устройство</th><th>Подробности</th></tr></thead><tbody>'+snap.audit.map(a=>'<tr><td>'+dt(a.at)+'</td><td>'+e(a.actor)+'</td><td>'+e(names[a.event]||a.event)+'</td><td>'+e(a.device_id||'—')+'</td><td>'+e(a.detail)+'</td></tr>').join('')+'</tbody></table>'+(!snap.audit.length?'<div class="empty">Журнал пуст.</div>':'')+'</div>')}
 function sim(){
  if(!snap.demo)return panel('Режим тестирования','<div class="panel-body"><p>Симулятор отключён. Перезапустите сервер в демо-режиме.</p></div>');
  const modes=[['normal','Норма'],['offline','Потеря связи'],['sleep','Переход ко сну'],['wake','Пробуждение'],['load','Устойчивый высокий CPU'],['cache','Ошибка кеша агента'],['low_battery','Низкий заряд'],['low_disk','Мало места']];
@@ -73,20 +73,21 @@ function render(){
  if(!snap)return;
  applyTheme(snap.theme);
  const curator=isAdmin();
- if(!curator&&page!=='settings')page='student';
+ const director=snap.staff.role==='director';
+ if(!curator&&page!=='settings')page=director?'summaryView':'student';
  if(curator&&(page==='student'||(page==='sim'&&!snap.demo)))page='overview';
- const items=curator?nav.filter(([key])=>key!=='sim'||snap.demo):[['student','Мой ноутбук','devices'],['settings','Настройки','settings']];
+ const items=director?[['summaryView','Сводка','overview'],['settings','Настройки','settings']]:curator?nav.filter(([key])=>key!=='sim'||snap.demo):[['student','Мой ноутбук','devices'],['settings','Настройки','settings']];
  const navEl=$('#nav'),previousScroll=navEl.scrollLeft;
  navEl.innerHTML=items.map(([key,title,icon])=>'<button type="button" class="nav-button '+(page===key?'active':'')+'" data-action="nav" data-page="'+key+'" '+(page===key?'aria-current="page"':'')+'>'+ico(icon)+e(title)+'</button>').join('');
  navEl.scrollLeft=previousScroll;
  $('#page-title').textContent=items.find(x=>x[0]===page)?.[1]||(page==='checkout'?'История выдач':'Обзор');
- $('#subtitle').innerHTML=ico('person')+'<span>'+(curator?'Куратор':'Ученик')+'<small>'+e(snap.staff.display||snap.staff.id)+'</small></span>';
+ $('#subtitle').innerHTML=ico('person')+'<span>'+(director?'Директор':curator?'Куратор':'Ученик')+'<small>'+e(snap.staff.display||snap.staff.id)+'</small></span>';
  $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','settings','software'].includes(page));
  $('#connection-text').textContent='';
  window.syncMini?.();
- $('#chat-tools').innerHTML=page==='assistant'?btn('dialogs',ico('history')+' История','','flat btn-sm')+btn('new-chat',ico('plus')+' Новый чат','','primary btn-sm'):'';
+ $('#chat-tools').innerHTML=page==='assistant'?btn('dialogs',ico('history')+' История','','flat btn-sm')+btn('new-chat',ico('write')+' Новый чат','','primary btn-sm'):'';
  $('#shell').classList.toggle('chat-layout',page==='assistant');
- $('#view').innerHTML=({overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,settings,software,student})[page]();
+ $('#view').innerHTML=({summaryView,overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,settings,software,student})[page]();
  if(page==='assistant')positionChat();
  if(selectedIncident!==null&&$('#dialog').open)renderIncident();
 }
@@ -152,7 +153,7 @@ document.addEventListener('input',ev=>{
  if(t.form&&formKind(t.form)==='register-form')registerData=formObj(t.form);
  if(t.closest('#assistant-form')&&t.name==='question')desk.question=t.value;
  if(t.id==='terminal-input')desk.commandDraft=t.value;
- if(t.id==='ask-text')growText(t);
+ if(t.id==='ask-text'){growText(t);window.syncMini?.()}
  if(t.closest('#readiness-form')){const v=formObj(t.closest('form'));config={room:v.room,required:Number(v.required)||1,battery:Number(v.battery)||0};readyResult=null}
 });
 document.addEventListener('change',ev=>{
@@ -161,7 +162,7 @@ document.addEventListener('change',ev=>{
  if(t.id==='overview-room'){config.room=t.value;render()}
  if(t.classList.contains('sim-mode'))simData[t.dataset.id]=t.value;
 });
-const extraForms=new Set(['profile-form','model-form','pair-form','assistant-form','member-form','edit-device-form']);
+const extraForms=new Set(['role-form','profile-form','model-form','pair-form','assistant-form','member-form','edit-device-form']);
 const workflowForms=new Set(['register-form','readiness-form',...extraForms]);
 function submitWorkflow(f){
  if(!f||!workflowForms.has(formKind(f))||busy||!token||!f.reportValidity())return;

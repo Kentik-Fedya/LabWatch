@@ -175,6 +175,8 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
    session=store.db.execute("SELECT id,role FROM sessions s JOIN people p ON p.id=s.owner AND p.token_hash=s.binding WHERE s.hash=? AND expires>?",(digest(token),store.clock())).fetchone()
   identity=dict(session) if session else portal.identity(store,token)
   if not identity:raise HTTPException(401,"Нужен действующий ключ доступа")
+  with store.lock:
+   if store.db.execute("SELECT 1 FROM directors WHERE owner=? UNION ALL SELECT 1 FROM view_only WHERE hash=?",(identity["id"],digest(token))).fetchone():identity["role"]="director"
   return identity
  def staff(identity:Annotated[dict,Depends(account)],authorization:Annotated[str|None,Header()]=None):
   if identity["role"]!="curator":raise HTTPException(403,"Этот раздел доступен куратору")
@@ -197,6 +199,8 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   with store.lock:
    profile=store.db.execute("SELECT display FROM profiles WHERE owner=?",(identity["id"],)).fetchone()
   if profile:common["staff"]=identity|{"display":profile[0]}
+  if identity["role"]=="director":
+   return common|portal.summary(store.snapshot())
   if identity["role"]=="student":
    return common|{"loans":portal.student_view(store,identity)}
   return store.snapshot()|common|{"reports":lending.reports(store),"demo":demo,"installer":installer_available(request,surface)}|settings.public

@@ -81,3 +81,35 @@ class Accounts(unittest.TestCase):
             self.assertEqual(headers[-2:],[keys[0],keys[3]])
             self.assertEqual(set(headers[:2]),set(keys[1:3]))
             self.assertTrue(self.db.is_internal_key(self.create("testrole","curator")[1]["Authorization"][7:]))
+
+    def test_change_role_without_new_password(self):
+        login,old=self.create("learner","student")
+        _,staff=self.create("mentor","curator")
+        endpoint="accounts/learner/role"
+        for h in (old,staff):
+            self.assertEqual(self.post(endpoint,{"role":"curator"},h).status_code,403)
+        self.assertEqual(self.post("accounts/railway-admin/role",{"role":"director"}).status_code,403)
+        self.post("devices",dict(id="D01",room="Lab",label="device"))
+        for role in ["director","curator","student"]:
+            r=self.post(endpoint,{"role":role})
+            self.assertEqual(r.json(),{"id":"learner","role":role})
+            self.assertEqual(self.client.get("/api/state",headers=old).status_code,401)
+            old=auth(self.post("login",login,{}).json()["session"])
+            state=self.client.get("/api/state",headers=old).json()
+            self.assertEqual(state["staff"]["role"],role)
+            if role=="director":
+                self.assertEqual(state["rooms"]["Lab"]["total"],1)
+                self.assertFalse({"loans","devices","reports","audit"} & set(state))
+                for path in ("accounts","dialogs","label/D01","ai/providers"):
+                    self.assertEqual(self.client.get("/api/"+path,headers=old).status_code,403)
+                for path,data in [("assistant",{"text":"Test"}),("student/scan",{"code":"x"*24}),("devices/D01/pause",{})]:
+                    self.assertEqual(self.post(path,data,old).status_code,403)
+    def test_director_session(self):
+        login,h=self.create("mentor","curator")
+        limited=auth(self.post("director-session",{},h).json()["session"])
+        self.assertEqual(self.client.get("/api/state",headers=h).status_code,401)
+        self.assertEqual(self.client.get("/api/state",headers=limited).json()["staff"]["role"],"director")
+        self.assertEqual(self.post("director-session",{},limited).status_code,403)
+        new=auth(self.post("login",login,{}).json()["session"])
+        self.assertEqual(self.client.get("/api/state",headers=new).json()["staff"]["role"],"curator")
+        self.assertEqual(self.client.get("/api/accounts",headers=limited).status_code,403)

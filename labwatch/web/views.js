@@ -1,5 +1,7 @@
 'use strict';
 const uiIcons={
+ close:'<path d="M6 6l12 12M18 6 6 18"/>',
+ write:'<path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7M17 3l4 4-10 10-5 1 1-5z"/>',
  nodes:'<rect x="8" y="2" width="8" height="6" rx="2"/><path d="M12 8v5M5 16v-3h14v3"/><rect x="2" y="16" width="6" height="6" rx="2"/><rect x="16" y="16" width="6" height="6" rx="2"/>',
  brand:'<path stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" d="M3 5v13h5l4-10 4 10h2l3-10"/><circle cx="20" cy="3" r="1.5" fill="currentColor" stroke="none"/>',
  overview:'<path d="M3 10 12 2l9 8v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1z"/>',
@@ -11,7 +13,7 @@ const uiIcons={
  assistant:'<path d="M10 2c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 15l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>',
  settings:'<circle cx="7" cy="7" r="3"/><path d="M2 7h2m6 0h12M2 17h12m6 0h2"/><circle cx="17" cy="17" r="3"/>',
  software:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
- send:'<path d="M3 12h18M12 3v18"/>',copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H4a1 1 0 0 0-1 1v12h2"/>',
+ send:'<path d="M3 4l18 8-18 8 3-8zM6 12h14"/>',copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H4a1 1 0 0 0-1 1v12h2"/>',
  trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/>',
  history:'<path d="M3 4v5h5M4 8a9 9 0 1 1-1 7M12 7v5l3 2"/>',
  assistantNew:'<path d="M5 18l-2 3 6-1h8a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v7q0 3 2 4zM7 10h10M7 14h6"/>',
@@ -20,7 +22,7 @@ const uiIcons={
  person:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19q7-9 14 0"/>',
  plus:'<path d="M3 12h18M12 3v18"/>',right:'<path d="M3 12h18M12 3v18"/>',
  logout:'<path d="M6 5a9 9 0 1 0 12 0M12 2v10"/>',
- download:'<path d="M12 3v11M6.5 8.5h11M3 16v4h18v-4"/>',
+ download:'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h4"/>',
  battery:'<rect x="1" y="6" width="19" height="12" rx="2"/><path d="M23 10v4"/><rect x="4" y="9" width="11" height="6" rx=".7" fill="currentColor" stroke="none"/>'
 };
 function overview(){
@@ -32,7 +34,7 @@ function overview(){
  '<section class="first-run">'+ico('devices')+'<div><h2>Подключите первый ноутбук</h2><p>'+(isAdmin()?'Введите ID и кабинет. Скачайте персональный файл для Windows и запустите его на учебном ПК.':'Попросите администратора подключить ноутбук. После первого замера здесь появятся показатели.')+'</p></div></section>';
  const loans=snap.loans.filter(l=>l.returned==null);
  const current=loans.length?panel('На руках · '+loans.length,'<div class="panel-body">'+loans.slice(0,6).map(l=>'<div class="account-row"><strong>'+e(l.device_id)+'</strong><span>'+e(l.borrower)+'</span><span>'+dt(l.opened)+' МСК</span></div>').join('')+'</div>','<button class="link-button" data-action="nav" data-page="checkout">Вся история</button>'):'';
- return stats()+pupilReports()+current+band+(snap.devices.length?panel('Устройства',tableDevices(snap.devices.slice(0,8)),btn('nav-devices','Все устройства '+ico('plus'),'','link-button')):'')+
+ return stats()+pupilReports()+current+band+(snap.devices.length?panel('Устройства',tableDevices(snap.devices.slice(0,8)),btn('nav-devices','Все устройства','','link-button')):'')+
  (snap.devices.length?panel('Активные инциденты',tableInc(active().slice(0,8))):'')
 }
 function stats(){
@@ -77,4 +79,12 @@ function agents(){
  return panel('Агенты Windows','<div class="panel-body"><div class="chips">'+choices+'</div>'+
  (rows||'<p class="empty">'+(list.length?'По запросу ничего не найдено.':'Добавьте ноутбук. Установщик появится после ввода ID и кабинета.')+'</p>')+
  '</div>',search)
+}
+function summaryView(){
+ const c=snap.counts;
+ const values=[['Ноутбуков',c.total],['Готовы',c.ready],['Выданы',c.issued],['Проблемы',c.incidents]];
+ const rooms=Object.entries(snap.rooms);
+ const stats='<div class="stats">'+values.map(([label,count])=>'<div class="stat"><div><strong>'+count+'</strong>'+label+'</div></div>').join('')+'</div>';
+ const grid=rooms.length?'<div class="table-wrap"><table class="inventory"><thead><tr><th>Кабинет</th><th>Всего</th><th>Готовы</th><th>Выданы</th></tr></thead><tbody>'+rooms.map(([room,d])=>'<tr><td>'+e(room)+'</td><td>'+d.total+'</td><td>'+d.ready+'</td><td>'+d.issued+'</td></tr>').join('')+'</tbody></table></div>':'<p class="empty">Ноутбуки пока не подключены.</p>';
+ return stats+panel('По кабинетам',grid)+(snap.issues.length?panel('Требуют внимания','<div class="panel-body">'+snap.issues.map(i=>'<div class="account-row"><b>'+e(i.room)+' · '+e(i.device_id)+'</b>'+e(i.title)+'</div>').join('')+'</div>'):'')
 }

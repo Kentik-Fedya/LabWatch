@@ -6,6 +6,8 @@ from .store import Fault, digest
 def init(c):
     c.executescript("""
       CREATE TABLE IF NOT EXISTS pupils(id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, active INTEGER DEFAULT 1);
+      CREATE TABLE IF NOT EXISTS view_only(hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS directors(owner TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS profiles(owner TEXT PRIMARY KEY,display TEXT,salt BLOB,verifier BLOB,binding TEXT);
       CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,owner TEXT,binding TEXT,expires REAL);
       CREATE TABLE IF NOT EXISTS login_attempt(login TEXT,at REAL);
@@ -36,7 +38,7 @@ def identity(store, token):
 def accounts(store):
     with store.lock:
         return [dict(r) for r in store.db.execute("""
-          SELECT a.*,p.display FROM (SELECT id,'curator' AS role,active FROM staff
+          SELECT a.*,p.display FROM (SELECT id,CASE WHEN id IN (SELECT owner FROM directors) THEN 'director' ELSE 'curator' END AS role,active FROM staff
           UNION ALL SELECT id,'student' AS role,active FROM pupils WHERE active=1) a
           LEFT JOIN profiles p ON p.owner=a.id ORDER BY role,id""")]
 
@@ -50,7 +52,10 @@ def create_account(store, user, name, role, profile=None):
             raise Fault(409,"Этот ID уже занят. Для замены ключа выберите «Новый ключ».")
         if role=="student":
             c.execute("INSERT INTO pupils VALUES (?,?,1)",(name,digest(key)))
-        elif role=="curator":
+        elif role in ("curator","director"):
+            if role=="director":
+                if user["id"] not in ("railway-admin","bootstrap"):raise Fault(403,"Нужен владелец")
+                c.execute("INSERT INTO directors VALUES (?)",(name,))
             c.execute("INSERT INTO staff VALUES (?,'curator',?,1)",(name,digest(key)))
         else:
             raise Fault(422,"Неизвестная роль")
@@ -68,6 +73,9 @@ def change_account(store,user,name,rotate):
         if not row:
             raise Fault(404,"Пользователь не найден")
         table="staff" if row["role"]=="curator" else "pupils"
+        if c.execute("SELECT 1 FROM directors WHERE owner=?",(name,)).fetchone():
+            if user["id"] not in ("railway-admin","bootstrap"):raise Fault(403,"Нужен владелец")
+            row={"role":"director"}
         if rotate:
             c.execute(f"UPDATE {table} SET active=1,token_hash=? WHERE id=?",(digest(key),name))
         elif not c.execute(f"UPDATE {table} SET active=0 WHERE id=? AND active=1",(name,)).rowcount:
@@ -145,3 +153,44 @@ def add_turn(store,settings,owner,thread,device,q,reply,*,credential):
             c.execute("INSERT INTO conversations VALUES (?,?,?,?)",(data["id"],owner,store.clock(),encrypted))
         c.execute("DELETE FROM conversations WHERE owner=? AND id NOT IN (SELECT id FROM conversations WHERE owner=? ORDER BY updated DESC LIMIT 20)",(owner,owner))
     return data["id"]
+
+def switch_role(store,user,uid,role):
+    if user["id"] not in ("railway-admin","bootstrap") or uid.lower() in RESERVED:
+        raise Fault(403,"Роль меняет владелец только для других пользователей")
+    if role not in ("student","curator","director"):raise Fault(422,"Неизвестная роль")
+    with store.tx() as c:
+        row=c.execute("SELECT * FROM people WHERE id=?",(uid,)).fetchone()
+        if not row:raise Fault(404,"Активный аккаунт не найден")
+        old="director" if c.execute("SELECT 1 FROM directors WHERE owner=?",(uid,)).fetchone() else row["role"]
+        if old==role:return {"role":role}
+        if c.execute("SELECT 1 FROM loans WHERE borrower=? AND returned IS NULL",(uid,)).fetchone():
+            raise Fault(409,"Сначала верните ноутбук")
+        # Never turn an old student API key or session into an elevated credential.
+        key=secrets.token_urlsafe(36)
+        binding=digest(key)
+        password=c.execute("UPDATE profiles SET binding=? WHERE owner=? AND binding=? AND verifier IS NOT NULL",
+                           (binding,uid,row["token_hash"])).rowcount
+        c.execute("DELETE FROM sessions WHERE owner=?",(uid,))
+        c.execute("DELETE FROM directors WHERE owner=?",(uid,))
+        if row["role"]=="curator":
+            c.execute("UPDATE staff SET active=0 WHERE id=?",(uid,))
+            c.execute("DELETE FROM staff WHERE id=?",(uid,))
+        else:c.execute("DELETE FROM pupils WHERE id=?",(uid,))
+        if role=="student":c.execute("INSERT INTO pupils VALUES (?,?,1)",(uid,binding))
+        else:
+            c.execute("INSERT INTO staff VALUES (?,'curator',?,1)",(uid,binding))
+            if role=="director":c.execute("INSERT INTO directors VALUES (?)",(uid,))
+        store._log(c,"curator:"+user["id"],"role_changed",None,uid+" / "+old+" / "+role)
+        result={"id":uid,"role":role}
+        if not password:result["key"]=key
+        return result
+
+def summary(snapshot):
+    rooms={}
+    for d in snapshot["devices"]:
+        r=rooms.setdefault(d["room"],dict(total=0,ready=0,issued=0))
+        r["total"]+=1
+        r["ready"]+=int(d["state"]=="ready")
+        r["issued"]+=int(d["issued"])
+    return {"counts":snapshot["counts"],"rooms":rooms,
+            "issues":[{k:i[k] for k in ("room","device_id","title")} for i in snapshot["incidents"] if i["resolved"] is None]}

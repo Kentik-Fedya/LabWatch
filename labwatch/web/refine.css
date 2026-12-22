@@ -6,16 +6,11 @@ footer{justify-content:center;padding-bottom:72px}
 .login-box .brand{margin-bottom:26px}
 .login-box input,.login-box button.primary,form input:not([type=checkbox]),form select,form button.primary,form button.secondary,#agent-filter,#device-filter{height:44px;min-height:44px;border-radius:11px;line-height:1.3}
 form input:not([type=checkbox]),form select{padding:0 12px;min-width:0;max-width:100%;display:block;box-sizing:border-box}
-select{appearance:none;cursor:pointer;background-image:linear-gradient(var(--muted),var(--muted)),linear-gradient(var(--muted),var(--muted));background-repeat:no-repeat;background-size:11px 1.6px,1.6px 11px;background-position:right 12px center,right 16.7px center;padding-right:32px!important}
+select{appearance:auto;cursor:pointer}
 form label,.preferences>*{min-width:0}
 form .form-row{align-items:end}
 summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px}
 summary::-webkit-details-marker{display:none}
-summary:before{content:'+';display:inline-block;font-size:19px;line-height:1;color:var(--accent)}
-summary:before,.suggestion .ico:last-child,#add-device svg,[data-action=new-chat] svg{transition:transform .23s ease}
-details[open]>summary:before{transform:rotate(45deg)}
-[data-action=nav-devices] svg,[data-action=installer] svg,.send svg,#mini-form svg{transition:transform .23s ease}
-[data-action=nav-devices]:hover svg,[data-action=installer]:hover svg,.send:hover svg,#mini-form button:hover svg,.suggestion:hover .ico:last-child,#add-device:hover svg,[data-action=new-chat]:hover svg{transform:rotate(90deg)}
 .repair-info{display:inline-block;color:var(--muted);font-size:13px;margin:10px 0 0 12px;vertical-align:top;max-width:95%}
 .repair-info summary{color:var(--strong);width:fit-content}
 .check-line:has([name=allow_repair]){display:inline-flex;align-items:center;vertical-align:top;margin-top:10px}
@@ -43,8 +38,6 @@ details[open]>summary:before{transform:rotate(45deg)}
 #mini-log .mine{margin-left:auto;background:var(--tint);border-radius:14px 14px 3px 14px;width:fit-content;padding:10px 14px}
 #mini-log pre{white-space:pre-wrap}
 #mini-form button{width:44px;padding:0;flex-shrink:0}
-.chat-layout #orb{bottom:15px;right:15px;width:40px;height:40px}
-.chat-layout .composer-area{padding-right:72px}
 @media(max-width:640px){
  .chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
  .chips .chip{padding:9px 4px;font-size:13px}
@@ -52,5 +45,59 @@ details[open]>summary:before{transform:rotate(45deg)}
  #orb{right:16px;bottom:16px;width:50px;height:50px}
  .preferences .form-row{grid-template-columns:minmax(0,1fr)}
  form input,form select,form textarea{font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Shared interaction patterns for the two chat surfaces */
+summary::before{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg);transition:transform .18s ease;flex-shrink:0}
+details[open]>summary::before{transform:rotate(45deg)}
+.dialog-top .close,#mini #hide-mini{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;padding:0;border-radius:50%;background:transparent;color:var(--muted)}
+.dialog-top .close:hover,#mini #hide-mini:hover{background:var(--paper);color:var(--ink)}
+.close .ico,#hide-mini .ico{width:20px;height:20px;display:block}
+#mini .tiny-face{width:30px;height:30px;color:var(--strong);border-radius:50%;background:var(--tint)}
+.tiny-face svg{width:100%;height:100%}
+#mini header{gap:8px}
+#mini #expand-mini{font-size:13px;font-weight:550;padding:8px}
+#mini-device,.context-bar select{appearance:auto;min-height:36px;font-weight:500;cursor:pointer;background:var(--paper);border:0;border-radius:10px;padding:7px 10px!important}
+.context-bar{border:0;justify-content:space-between}
+.context-bar>div>.ico{display:none}
+.conversation.is-empty{overflow:auto}
+.is-empty #answers{flex:none;margin-top:auto;overflow:visible}
+.is-empty .chat-column{min-height:0;padding:16px 0}
+.is-empty .composer-area{margin-bottom:auto;padding-bottom:clamp(18px,7vh,84px)}
+.chat-welcome{width:100%;text-align:center;padding:0}
+.chat-welcome h2{margin:0;font-size:clamp(24px,2.4vw,36px);letter-spacing:-.04em}
+.chat-layout .composer-area,.chat-layout .chat-column{width:min(720px,calc(100% - 32px));padding-inline:0;margin-inline:auto;flex-shrink:0}
+.chat-layout .prompts{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+.chat-layout .prompts .suggestion{background:var(--paper);font-size:14px;min-height:38px;border-radius:16px;padding:9px 14px;width:auto;color:var(--text);line-height:1.35;transition:background .18s,transform .18s}
+.chat-layout .suggestion:hover{transform:translateY(-2px);background:var(--tint);color:var(--strong)}
+#assistant-form,#mini-form{display:flex;align-items:flex-end;gap:8px;min-width:0;background:white;box-shadow:0 4px 18px #192b4d09;border:1px solid var(--border);padding:8px 8px 8px 16px;border-radius:23px;transition:border-color .2s,box-shadow .2s}
+#assistant-form:focus-within,#mini-form:focus-within{border-color:var(--bar);box-shadow:0 0 0 3px var(--tint)}
+#assistant-form textarea,#mini-form textarea{flex:1;min-width:0;display:block;min-height:40px;max-height:150px;padding:8px 0;line-height:24px;font-size:16px;box-shadow:none;border:0;outline:none;resize:none;background:none;border-radius:0}
+#assistant-form button.send,#mini-form button.primary{display:grid;place-items:center;flex:0 0 40px;width:40px;min-width:40px;height:40px;min-height:40px;border-radius:50%;padding:0}
+#assistant-form button svg,#mini-form button svg{width:21px;height:21px;transition:transform .18s}
+#assistant-form button:hover svg,#mini-form button:hover svg{transform:translateX(2px)}
+#privacy-tip,#mini small{font-size:12px;color:var(--muted);text-align:center;line-height:1.45}
+#mini{padding:14px;gap:10px;height:min(500px,calc(100dvh - 112px))}
+#mini-log{display:flex;flex-direction:column;min-width:0}
+#mini-log>*{flex-shrink:0}
+#mini-log .mini-welcome{margin:auto;white-space:normal;text-align:center;max-width:250px}
+.mini-welcome b{font-size:21px;letter-spacing:-.03em}
+#mini-log .mini-welcome p{margin:0;color:var(--muted);line-height:1.55}
+#mini-log p{margin:0 0 8px;line-height:1.55}
+#mini-log .mine{margin-left:auto}
+#mini-log p b{font-size:13px;color:var(--strong)}
+#mini-log p:last-child,.turn:last-child .bot-text,.chat-welcome,.dialog[open]{animation:appear .2s ease-out}
+.typing{display:inline-flex;gap:4px;align-items:center;color:var(--accent);height:16px;vertical-align:middle}
+.typing i{background:currentColor;width:5px;height:5px;border-radius:50%;animation:pulse 1.2s ease-in-out infinite}
+.typing i:nth-child(2){animation-delay:.14s}.typing i:nth-child(3){animation-delay:.28s}
+@keyframes pulse{0%,55%,100%{opacity:.42;transform:none}25%{opacity:1;transform:translateY(-3px)}}
+#members .account-row>div:last-child{display:flex;flex-wrap:wrap;gap:4px}
+@media(max-width:600px){
+ .chat-layout .prompts .suggestion{font-size:13px;padding:8px 12px}
+ .chat-layout #chat-tools button{gap:4px;font-size:13px;padding:8px}
+ .chat-layout #chat-tools .ico{display:none}
+ #mini{width:calc(100vw - 24px);right:12px;bottom:12px;height:min(500px,calc(100dvh - 24px))}
+ #orb[aria-expanded=true]{visibility:hidden}
+ #members .account-row{flex-direction:column;gap:7px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

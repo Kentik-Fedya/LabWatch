@@ -39,6 +39,15 @@ def main():
                 expect(p.locator("#login-error")).to_contain_text("Войдите",timeout=6000)
                 p.locator("#key").fill(admin);p.locator("#login-form button").click()
                 expect(p.locator("#shell")).to_be_visible(timeout=6000)
+                p.locator("#orb").click()
+                expect(p.locator("#mini-device")).not_to_be_visible()
+                p.locator("#mini-text").fill("Черновик")
+                p.locator("#expand-mini").click()
+                expect(p.locator("#ask-text")).to_have_value("Черновик")
+                expect(p.locator("#orb")).not_to_be_visible()
+                expect(p.locator("#assistant-device")).to_have_count(0)
+                p.locator("#ask-text").fill("")
+                print("PASS mini chat draft and no empty PC picker",flush=True)
                 def navigate(title):p.locator("#nav").get_by_role("button",name=title,exact=True).click()
                 def register(device):
                     navigate("Устройства")
@@ -55,13 +64,13 @@ def main():
                     assert p.url.rstrip("/")==origin
                     expect(p.locator("#shell")).to_be_visible()
                     if native:
-                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.6.exe install")
-                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.6.exe check")
+                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.7.exe install")
+                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.7.exe check")
                         expect(p.locator("#pair-status")).to_contain_text("До истечения кода",timeout=6000)
                         with p.expect_download() as downloaded:
                             p.locator("dialog [data-action=installer]").click()
                         attachment=downloaded.value
-                        assert attachment.suggested_filename=="LabWatch-0.8.6.exe"
+                        assert attachment.suggested_filename=="LabWatch-0.8.7.exe"
                         blob=attachment.path().read_bytes()
                         attachment.delete()
                         binary=(ROOT/"LabWatch.exe").read_bytes()
@@ -88,7 +97,7 @@ def main():
                 agent=register("qa-01")
                 print("PASS login rejection + authorized login + lowercase device ID and registration",flush=True)
                 def sample(**kwargs):
-                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.6","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
+                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.7","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
                 request("/api/agent/QA-01/telemetry",agent,sample())
                 import sqlite3
                 expect(p.locator("#nav [data-page=checkout]")).to_have_count(0)
@@ -302,6 +311,11 @@ def main():
                         if title=="Помощник":
                             expect(p.locator("#ask-text")).to_be_visible()
                             expect(p.locator(".composer .send")).to_be_in_viewport()
+                            assert p.evaluate("""() => {
+                                const rect=s=>document.querySelector(s).getBoundingClientRect();
+                                const a=rect('.conversation'),b=rect('#assistant-form'),c=rect('.send');
+                                return Math.abs(a.x+a.width/2-b.x-b.width/2)<2 && Math.abs(c.width-c.height)<1
+                            }"""),width
                         if title=="Настройки":
                             expect(p.locator("#member-form")).to_be_visible()
                 print("PASS nine pages at four desktop, tablet and mobile widths",flush=True)
@@ -343,6 +357,23 @@ def main():
                 p.locator("#key").fill(admin);p.locator("#login-form button").click()
                 expect(p.locator("html")).to_have_attribute("data-theme","pink")
                 print("PASS revoked device blocked, restored theme, curator management and private student view",flush=True)
+                navigate("Настройки")
+                p.locator("[data-action=edit-role][data-id=QA-STUDENT]").click()
+                p.locator("#role-form select").select_option("director")
+                p.locator("#role-form button").click()
+                expect(p.locator("#members")).to_contain_text("Директор")
+                idle()
+                p.locator("[data-action=director-mode]").click()
+                expect(p.locator("#page-title")).to_have_text("Сводка")
+                expect(p.locator("#orb")).not_to_be_visible()
+                p.locator("#logout").click()
+                p.locator("#username").fill("QA-STUDENT")
+                p.locator("#key").fill(pupil)
+                p.locator("#login-form button").click()
+                expect(p.locator("#page-title")).to_have_text("Сводка")
+                expect(p.locator("#view")).to_contain_text("По кабинетам")
+                expect(p.locator("#nav [data-page=agents]")).to_have_count(0)
+                print("PASS director session, same login after role change",flush=True)
                 expect(p.locator("#logout")).to_be_visible()
                 p.locator("#logout").click();expect(p.locator("#login")).to_be_visible()
                 assert not errors,errors

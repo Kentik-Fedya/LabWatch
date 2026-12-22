@@ -53,7 +53,9 @@ class Member(Body):
     display:str|None=Field(default=None,max_length=60)
     password:SecretStr|None=Field(default=None,min_length=10,max_length=128)
     username:StaffCode
-    role:Literal["curator","student"]
+    role:Literal["curator","student","director"]
+class RoleChange(Body):
+    role:Literal["curator","student","director"]
 class Limit(Body):
     cap:int=Field(ge=0,le=5000,strict=True)
 class Theme(Body):
@@ -253,6 +255,19 @@ def routes(app,store,staff,account,actor,settings,surface):
             c.execute("DELETE FROM sessions WHERE hash=?",(digest(request.headers["authorization"][7:]),))
         return {"ok":True}
 
+    @app.post("/api/director-session")
+    def director_session(request:Request,user:Annotated[dict,Depends(staff)]):
+        from .store import digest
+        key=secrets.token_urlsafe(36)
+        with store.tx() as c:
+            if not c.execute("SELECT 1 FROM staff WHERE id=? AND token_hash=? AND active=1",(user["id"],user["credential"])).fetchone():
+                raise Fault(403,"Нужен аккаунт школы")
+            c.execute("DELETE FROM sessions WHERE expires<=? OR hash=?",(store.clock(),digest(request.headers["authorization"][7:])))
+            c.execute("INSERT INTO sessions VALUES (?,?,?,?)",(digest(key),user["id"],user["credential"],store.clock()+3600))
+            c.execute("INSERT INTO view_only VALUES (?)",(digest(key),))
+            store._log(c,actor(user),"director_view",None,"Режим просмотра")
+        return {"session":key}
+
     @app.post("/api/profile")
     def profile(b:Profile,user:Annotated[dict,Depends(staff)]):
         display=accounts.name(b.display)
@@ -273,6 +288,10 @@ def routes(app,store,staff,account,actor,settings,surface):
             salt=secrets.token_bytes(16)
             profile=(accounts.name(b.display),salt,accounts.password_hash(b.password.get_secret_value(),salt))
         return portal.create_account(store,user,b.username,b.role,profile)
+
+    @app.post("/api/accounts/{id}/role")
+    def change_role(id:StaffCode,b:RoleChange,user:Annotated[dict,Depends(staff)]):
+        return portal.switch_role(store,user,id,b.role)
 
     @app.post("/api/accounts/{id}/revoke")
     def revoke(id:StaffCode,user:Annotated[dict,Depends(staff)]):

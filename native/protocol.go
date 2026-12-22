@@ -15,7 +15,7 @@ import (
 )
 
 const server = "https://labwatch-production.up.railway.app"
-const version = "0.8.6"
+const version = "0.8.7"
 const trailer = "\nLABWATCH-PAIR-V1:"
 const validCache = "LabWatch healthy cache v1\n"
 

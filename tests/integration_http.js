@@ -11,7 +11,7 @@ const request=async(path,key,body)=>{
 const load=async(key)=>{
  const nodes=new Map(),events={};
  const el=sel=>{
-  if(!nodes.has(sel))nodes.set(sel,{classList:{add(){},remove(){},toggle(){}},append(){},replaceChildren(){},dataset:{},style:{},value:'',open:false,innerHTML:'',textContent:'',focus(){},closest(){return null},showModal(){this.open=true},close(){this.open=false},addEventListener(){}});
+  if(!nodes.has(sel))nodes.set(sel,{classList:{add(){},remove(){},toggle(){}},append(){},setAttribute(name,value){this[name]=value},replaceChildren(){},dataset:{},style:{},value:'',open:false,innerHTML:'',textContent:'',focus(){},closest(){return null},showModal(){this.open=true},close(){this.open=false},addEventListener(){}});
   return nodes.get(sel)
  };
  const ctx=vm.createContext({window:{scrollTo(){},addEventListener(){}},navigator:{},AbortController,URL,location:{origin},
