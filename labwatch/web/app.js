@@ -155,7 +155,7 @@ document.addEventListener('change',ev=>{
  if(t.id==='overview-room'){config.room=t.value;render()}
  if(t.classList.contains('sim-mode'))simData[t.dataset.id]=t.value;
 });
-const extraForms=new Set(['budget-form','model-form','pair-form','assistant-form','member-form']);
+const extraForms=new Set(['budget-form','model-form','pair-form','assistant-form','member-form','edit-device-form']);
 const workflowForms=new Set(['register-form','checkout-form','return-form','readiness-form',...extraForms]);
 function submitWorkflow(f){
  if(!f||!workflowForms.has(formKind(f))||busy||!token||!f.reportValidity())return;

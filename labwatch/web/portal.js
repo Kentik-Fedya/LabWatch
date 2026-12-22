@@ -101,7 +101,7 @@ function privacyText(){
  if(!snap.ai_model||desk.mode==='local')return 'Сводка по данным LabWatch без внешнего запроса.';
  const n=desk.mode==='main'?1:desk.mode==='all'?1+(snap.operators||[]).length:2;
  const usage=snap.ai_limit==null?'':'Сегодня '+Number(snap.ai_used||0)+(snap.ai_limit?' из '+snap.ai_limit:' без суточного лимита')+'. ';
- return usage+(n===1?'1 запрос':n+' запроса')+' через '+snap.ai_provider+'. Могут списаться средства. Передаются вопрос, до трёх последних реплик каждой стороны и показатели ПК. Не вводите личные данные.'
+ return usage+(n===1?'1 запрос':n+' запроса')+' через '+snap.ai_provider+'. Могут списаться средства. Передаются вопрос, до четырёх последних вопросов и трёх ответов и показатели ПК. Не вводите личные данные.'
 }
 function assistant(){
  const ops=snap.operators||[],selected=desk.device;
@@ -119,13 +119,22 @@ function assistant(){
  '<span class="conversation-name">'+e(desk.history[0]?.q||'Новый диалог')+'</span>'+(snap.ai_editable?btn('ai-settings',ico('settings')+' Модели','','link-button btn-sm'):'')+'</header>'+
  '<div id="answers" role="log" aria-live="polite"><div class="chat-column">'+(thread||desk.aiWait?thread:intro)+
  (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+ico('brand')+' '+(desk.mode==='main'||desk.mode==='local'?'Готовлю ответ…':'Собираю мнения моделей…')+'</div>':'')+'</div></div>'+
- '<div class="composer-area"><form id="assistant-form" class="composer"><textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="800" rows="2" placeholder="Задайте вопрос или опишите задачу…" required>'+e(desk.question)+'</textarea><div>'+
+ '<div class="composer-area"><form id="assistant-form" class="composer"><textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="3500" rows="2" placeholder="Задайте вопрос или опишите задачу…" required>'+e(desk.question)+'</textarea><div>'+
  '<select aria-label="Режим ответа" id="reasoning-mode" '+(desk.aiWait?'disabled':'')+'>'+modelChoices+'</select><span class="hint">Shift + Enter для переноса</span>'+
  '<button type="submit" class="primary send" aria-label="Отправить" '+(desk.aiWait?'disabled':'')+'>'+ico('send')+'</button></div></form>'+
  '<p class="small muted" id="privacy-tip">'+e(privacyText())+'</p></div></section>'
 }
+function inlineMd(s){
+ return e(s).replace(/\*\*([^*\n]{1,250})\*\*/g,'<strong>$1</strong>').replace(/\x60([^\x60\n]{1,300})\x60/g,'<code>$1</code>')
+}
 function answerText(t){
- return e(t).replace(/\*\*([^*\n]{1,250})\*\*/g,'<strong>$1</strong>').replace(/\x60([^\x60\n]{1,230})\x60/g,'<code>$1</code>')
+ // Escape every chunk before any markup is inserted; fenced blocks become <pre>.
+ const chunks=String(t??'').split('\x60\x60\x60');
+ return chunks.map((c,i)=>{
+  if(i%2===0)return inlineMd(c);
+  const nl=c.indexOf('\n'),lang=nl>0?c.slice(0,nl).trim():'',code=nl>0?c.slice(nl+1):c;
+  return '<pre class="code-block"'+(lang?' data-lang="'+e(lang)+'"':'')+'><code>'+e(code)+'</code></pre>'
+ }).join('')
 }
 function checkStatus(id){
  const d=snap.devices.find(v=>v.id===id);
@@ -196,12 +205,12 @@ async function sendChat(q){
  const current=desk,seq=++current.turn;
  const req={device_id:desk.device||null,text:q,external:!!snap.ai_model&&desk.mode!=='local',
   advisers:desk.mode==='local'?'main':desk.mode,thread_id:desk.thread,remember:!!snap.ai_editable};
- if(!req.remember)req.history=desk.history.slice(-3).filter(m=>m.ai).map(m=>m.q);
+ if(!req.remember)req.history=desk.history.slice(-4).filter(m=>m.ai).map(m=>m.q);
  desk.question='';desk.pending=q;desk.aiWait=true;clearError();render();
  try{
   const result=await json('/api/assistant',req);
   if(current!==desk||seq!==desk.turn)return;
-  desk.thread=result.thread_id||null;desk.history.push({...result,q});desk.history=desk.history.slice(-20);
+  desk.thread=result.thread_id||null;desk.history.push({...result,q});desk.history=desk.history.slice(-30);
   if(result.check||result.batch||req.external)await refresh(false)
  }catch(err){
   if(current===desk&&seq===desk.turn){desk.question=desk.question||q;notify(err.message,true)}
@@ -216,7 +225,7 @@ async function dialogList(){
  const ctx=desk;
  const {dialogs}=await json('/api/dialogs');
  if(ctx!==desk||page!=='assistant')return;
- showDialog(dlgTop('История диалогов')+'<p class="muted small">Только для вашего аккаунта. До 20 диалогов за 7 дней, по 20 вопросов в каждом.</p>'+
+ showDialog(dlgTop('История диалогов')+'<p class="muted small">Только для вашего аккаунта. До 20 диалогов за 7 дней, по 30 вопросов в каждом.</p>'+
  (dialogs.map(t=>'<div class="account-row"><div>'+btn('open-chat',e(t.title),t.id,'link-button')+'<p class="muted small">'+dt(t.updated)+' · '+e(t.device||'Все ПК')+'</p></div>'+btn('delete-chat',ico('trash')+' Удалить',t.id,'flat btn-sm')+'</div>').join('')||'<p class="empty">Сохранённых диалогов нет.</p>')+modalMsg)
 }
 function handlePortal(a,id,t){

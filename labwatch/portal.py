@@ -120,7 +120,9 @@ def add_turn(store,settings,owner,thread,device,q,reply,*,credential):
     data=thread or {"owner":owner,"id":uuid.uuid4().hex,"device":device,"turns":[],"revision":0}
     original=data["revision"]
     data["revision"]+=1
-    data["turns"]=(data["turns"]+[{"q":q,**reply}])[-20:]
+    turn={"q":q[:3500],**reply}
+    if isinstance(turn.get("text"),str):turn["text"]=turn["text"][:12000]
+    data["turns"]=(data["turns"]+[turn])[-30:]
     encrypted=settings.cipher.encrypt(json.dumps(data,ensure_ascii=False).encode())
     with store.tx() as c:
         if not c.execute("SELECT 1 FROM staff WHERE id=? AND token_hash=? AND active=1",

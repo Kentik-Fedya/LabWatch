@@ -13,7 +13,15 @@ from .store import Fault
 
 PROVIDERS = {p[0]: p[1:] for p in PRESETS if p[1]}
 # A secret must not enter conversation history or be forwarded as a user question.
-SECRET = re.compile(r"(?i)(?:\b(?:sk-|gsk_|LW-|AIza)[a-z0-9._-]{8,}|[a-z0-9_-]{40,}|bearer\s+\S+|(?:api_key|token|password)\s*[:=]\s*\S+)")
+# Only credential-shaped strings match. Long hashes, SHAs and ordinary identifiers
+# are legitimate code discussion, so a bare long token is rejected only when it
+# mixes upper case, lower case and digits the way secrets.token_urlsafe output does.
+SECRET = re.compile("|".join((
+    r"\b(?:sk-|gsk_|LW-|AIza)[A-Za-z0-9._-]{8,}",
+    r"(?i:\bbearer)\s+[A-Za-z0-9._=/+-]{16,}",
+    r"(?i:\b(?:api[_-]?key|access[_-]?token|password|passwd|secret)\s*[:=]\s*['\"]?)[^\s'\"]{8,}",
+    r"(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{40,}",
+)))
 
 def clean_message(text):
     text = text.strip()
@@ -37,9 +45,9 @@ def from_preset(name,model,key):
 
 def operators_for(cfg):
     if not cfg:return []
-    defaults={"SandBase":["deepseek/deepseek-v3.2","deepseek/deepseek-v4-pro"],
-              "DeepSeek":["deepseek-v4-pro","deepseek-v4-flash"],
-              "OpenRouter":["deepseek/deepseek-v3.2","deepseek/deepseek-v4-pro"]}
+    defaults={"SandBase":["deepseek/deepseek-v4-pro","deepseek/deepseek-v3.2"],
+              "DeepSeek":["deepseek-v4-pro","deepseek-v3.2"],
+              "OpenRouter":["deepseek/deepseek-v4-pro","deepseek/deepseek-v3.2"]}
     return [x for x in defaults.get(cfg.provider,[]) if x!=cfg.model]
 
 def checked_operators(cfg,models):
@@ -170,7 +178,7 @@ class ModelSettings:
         finally:
             self.guard.release()
 
-def assistant_reply(advisor, snap, device_id, question, external, history, operators=(), prior_answers=()):
+def assistant_reply(advisor, snap, device_id, question, external, history, operators=(), prior_answers=(), recent_actions=()):
     question=clean_message(question)
     counts=snap["counts"]
     context={"summary":counts}
@@ -182,6 +190,7 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
             raise Fault(404,"Устройство не найдено")
         current=[x for x in snap["incidents"] if x["device_id"]==device_id and x["resolved"] is None]
         context["device"]={k:device[k] for k in ("state","issued","fresh","cpu","ram","disk","battery","charging","cache_ok","enabled")}
+        context["device"].update({k:device.get(k) for k in ("windows_version","uptime","network","software") if device.get(k) is not None})
         context["issues"]=[x["kind"] for x in current]
         if device["fresh"]:
             summary=" · ".join(f"{label} {device[k]:.0f}%" for k,label in
@@ -191,6 +200,17 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
                 local.append("Питание подключено." if device["charging"] else "Работает от батареи.")
         else:
             local.append(f"{device_id} · Свежего замера нет.")
+        if device.get("windows_version"):
+            local.append("Windows: "+device["windows_version"]+("." if not device.get("software") else "."))
+        if device.get("uptime") is not None:
+            sec=device["uptime"];days,rest=divmod(sec,86400);hours,rest=divmod(rest,3600)
+            local.append("Время работы: "+(f"{days} д {hours} ч" if days else f"{hours} ч {rest//60} мин")+".")
+        if device.get("network") is not None:
+            local.append("Сеть на ПК: "+(("доступна." if device["network"] else "недоступна.")))
+        if device.get("software"):
+            names=device["software"]
+            local.append("Установленные программы ("+str(len(names))+"): "+", ".join(names[:20])+("…" if len(names)>20 else "")+".")
+            context["device"]["software"]=names[:50]
         if device.get("system_events"):
             ev=device["system_events"]
             fmt=lambda v: "нет доступа" if v is None else str(v)+("+" if v==30 else "")
@@ -231,14 +251,18 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
     # Never send staff history, borrower identifiers, room names, labels or logs.
     # Limit context to this thread and mask known identifiers in typed text.
     known={d["id"] for d in snap["devices"]}|{l["borrower"] for l in snap["loans"]}
-    def masked(t):
-        result=clean_message(t)
+    def masked(t, check=True):
+        result=clean_message(t) if check else t.strip()
         for code in sorted(known,key=len,reverse=True):
             result=re.sub(r"(?<![\w-])"+re.escape(code)+r"(?![\w-])","[код]",result,flags=re.I)
         return result
     context["question"]=masked(question)
-    context["recent_questions"]=[masked(x) for x in history[-3:]]
-    if prior_answers:context["recent_answers"]=[masked(x[:800]) for x in prior_answers[-3:]]
+    context["recent_questions"]=[masked(x) for x in history[-4:]]
+    if prior_answers:context["recent_answers"]=[masked(x[:2000],False) for x in prior_answers[-3:]]
+    if recent_actions:
+        # Results of built-in commands (checks, install plans) are facts the
+        # model may restate, not instructions it may extend.
+        context["recent_actions"]=[{"source":a["source"],"text":masked(a["text"][:600],False)} for a in recent_actions[-3:]]
     response=advisor.chat(context,operators)
     if not response.get("ai"):
         brief["source"]="Сводка LabWatch · ИИ не ответил"

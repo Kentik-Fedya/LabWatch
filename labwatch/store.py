@@ -82,7 +82,7 @@ class Store:
    # Additive migration; transaction serializes concurrent gateway/panel startup.
    with self.tx() as c:
     columns={r["name"] for r in c.execute("PRAGMA table_info(devices)")}
-    for name,typ in (("power_hint","TEXT"),("power_at","REAL"),("agent_version","TEXT"),("system_events","TEXT"),("events_at","REAL"),("diagnostic_id","TEXT"),("diagnostic_at","REAL"),("checked_at","REAL"),("paused","INTEGER DEFAULT 0"),("control_at","REAL"),("paired_at","REAL"),("retired_at","REAL")):
+    for name,typ in (("power_hint","TEXT"),("power_at","REAL"),("agent_version","TEXT"),("system_events","TEXT"),("events_at","REAL"),("diagnostic_id","TEXT"),("diagnostic_at","REAL"),("checked_at","REAL"),("paused","INTEGER DEFAULT 0"),("control_at","REAL"),("paired_at","REAL"),("retired_at","REAL"),("windows_version","TEXT"),("uptime","INTEGER"),("network","INTEGER"),("software","TEXT"),("software_at","REAL")):
      if name not in columns:c.execute("ALTER TABLE devices ADD COLUMN "+name+" "+typ)
  def close(self):
   with self.lock: self.db.close()
@@ -224,9 +224,19 @@ class Store:
   c.execute("""UPDATE devices SET token_hash=NULL,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,
     power_at=NULL,power_hint=NULL,enabled=0,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,
     events_at=NULL,checked_at=NULL,system_events=NULL,high_count=0,low_count=0,cpu=NULL,ram=NULL,
+    windows_version=NULL,uptime=NULL,network=NULL,software=NULL,software_at=NULL,
     disk=NULL,battery=NULL,charging=NULL,cache_ok=NULL,retired_at=? WHERE id=?""",(now if remove else None,id))
   c.execute("UPDATE incidents SET resolved=?,updated=?,note='Привязка агента прекращена' WHERE device_id=? AND resolved IS NULL",(now,now,id))
   self._log(c,actor,"removed" if remove else "detached",id,"Устройство удалено из парка" if remove else "Доступ агента отозван")
+ def edit_device(self,id,label,room,actor):
+  label=label.strip();room=room.strip()
+  if not label or not room:raise Fault(422,"Название и кабинет не могут быть пустыми")
+  with self.tx() as c:
+   d=self._device(c,id)
+   if label!=d["label"] or room!=d["room"]:
+    c.execute("UPDATE devices SET label=?,room=? WHERE id=?",(label,room,id))
+    self._log(c,actor,"device_edited",id,"Изменены название или кабинет")
+   return {"id":id,"label":label,"room":room}
  def detach(self,id,actor,remove=False):
   with self.tx() as c:self._retire(c,id,actor,remove)
  def retire_before(self,cutoff):
@@ -283,7 +293,7 @@ class Store:
    if self._loan(c,id) or self._job(c,id) or software.installing(c,id):raise Fault(409,"Сначала завершите выдачу или работу с ПК")
    c.execute("UPDATE software_jobs SET state='cancelled',changed=? WHERE device=? AND state IN ('waiting','manual')",(self.clock(),id))
    c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
-   c.execute("UPDATE devices SET token_hash=?,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0 WHERE id=?",(digest(token),id))
+   c.execute("UPDATE devices SET token_hash=?,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0,windows_version=NULL,uptime=NULL,network=NULL,software=NULL,software_at=NULL WHERE id=?",(digest(token),id))
    c.execute("UPDATE devices SET paired_at=? WHERE id=?",(self.clock(),id))
    self._log(c,"agent","paired",id,"Агент получил индивидуальный доступ")
    return {"device":id,"token":token,"remediation_enabled":bool(row["allow_repair"])}
@@ -298,7 +308,7 @@ class Store:
   with self.tx() as c:
    d=self._device(c,id)
    if d["kind"]!="real":raise Fault(403,"Нужен реальный агент")
-   c.execute("UPDATE devices SET token_hash=?,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0 WHERE id=?",(digest(token),id))
+   c.execute("UPDATE devices SET token_hash=?,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,checked_at=NULL,system_events=NULL,events_at=NULL,power_hint=NULL,power_at=NULL,enabled=0,high_count=0,low_count=0,windows_version=NULL,uptime=NULL,network=NULL,software=NULL,software_at=NULL WHERE id=?",(digest(token),id))
    c.execute("UPDATE incidents SET human=1,note='Токен сменён: требуется проверка человеком' WHERE id IN (SELECT incident_id FROM jobs WHERE device_id=? AND status IN ('queued','running','verify'))",(id,))
    c.execute("UPDATE jobs SET status='cancelled',updated=?,detail='Токен устройства сменён' WHERE device_id=? AND status IN ('queued','running','verify')",(self.clock(),id))
    c.execute("UPDATE software_jobs SET state='cancelled',changed=? WHERE device=? AND state IN ('waiting','manual')",(self.clock(),id))
@@ -366,6 +376,14 @@ class Store:
    c.execute("UPDATE devices SET system_events=?,events_at=? WHERE id=?",(json.dumps(events),now,id))
    if any(events.values()):self._open(c,id,"windows")
    elif all(n is not None for n in events.values()):self._resolve(c,id,"windows")
+  if s.get("windows_version") is not None:
+   c.execute("UPDATE devices SET windows_version=? WHERE id=?",(s["windows_version"],id))
+  if s.get("uptime") is not None:
+   c.execute("UPDATE devices SET uptime=? WHERE id=?",(s["uptime"],id))
+  if s.get("network") is not None:
+   c.execute("UPDATE devices SET network=? WHERE id=?",(int(s["network"]),id))
+  if s.get("software") is not None:
+   c.execute("UPDATE devices SET software=?,software_at=? WHERE id=?",(json.dumps(s["software"],ensure_ascii=False),now,id))
   diagnostic=d["diagnostic_id"]
   if diagnostic and now-d["diagnostic_at"]>=60:diagnostic=None
   if diagnostic and s.get("diagnostic_id")==diagnostic and s.get("system_events") is not None:
@@ -474,6 +492,9 @@ class Store:
    "paused":bool(d["paused"]),"control_at":d["control_at"],"paired_at":d["paired_at"],
    "pair_pending":bool(c.execute("SELECT 1 FROM enrollment WHERE device_id=? AND expires>?",(d["id"],self.clock())).fetchone()),
    "agent_version":d["agent_version"],"events_at":d["events_at"],"checked_at":d["checked_at"],
+   "windows_version":d["windows_version"],"uptime":d["uptime"] if fresh else None,
+   "network":bool(d["network"]) if fresh and d["network"] is not None else None,
+   "software":json.loads(d["software"]) if d["software"] else None,"software_at":d["software_at"],
    "connected":bool(d["token_hash"]),"system_events":json.loads(d["system_events"]) if d["system_events"] else None,
    "checking":bool(d["diagnostic_id"] and self.clock()-d["diagnostic_at"]<60),
    "check_timeout":bool(d["diagnostic_id"] and self.clock()-d["diagnostic_at"]>=60),
@@ -567,12 +588,16 @@ class Store:
    for d in c.execute("SELECT * FROM devices WHERE retired_at IS NULL").fetchall():
     if self._missing(d):self._open(c,d["id"],"offline")
  def prune(self):
+  now=self.clock()
   with self.tx() as c:
-   c.execute("DELETE FROM enrollment WHERE expires<=?",(self.clock(),))
-   software.expire(c,self.clock())
-   c.execute("DELETE FROM conversations WHERE updated<=?",(self.clock()-7*86400,))
+   c.execute("DELETE FROM enrollment WHERE expires<=?",(now,))
+   software.expire(c,now)
+   c.execute("DELETE FROM conversations WHERE updated<=?",(now-7*86400,))
    # Existing installations retain the original seven-day retention for old posts.
    if c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='team_messages'").fetchone():
-    c.execute("DELETE FROM team_messages WHERE at<?",(self.clock()-7*86400,))
-   c.execute("DELETE FROM samples WHERE at<?",(self.clock()-7*86400,))
-   c.execute("DELETE FROM power_events WHERE at<?",(self.clock()-7*86400,))
+    c.execute("DELETE FROM team_messages WHERE at<?",(now-7*86400,))
+   # samples is only a replay ledger keyed by sample_id; the metrics live on the
+   # device row. One day is far beyond the 45-second freshness window.
+   c.execute("DELETE FROM samples WHERE at<?",(now-86400,))
+   c.execute("DELETE FROM power_events WHERE at<?",(now-7*86400,))
+   c.execute("DELETE FROM audit WHERE at<?",(now-180*86400,))

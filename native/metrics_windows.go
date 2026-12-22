@@ -2,9 +2,14 @@ package main
 import (
  "errors"
  "path/filepath"
+ "sort"
+ "strconv"
+ "strings"
+ "sync"
  "time"
  "unsafe"
  "golang.org/x/sys/windows"
+ "golang.org/x/sys/windows/registry"
 )
 var kernel=windows.NewLazySystemDLL("kernel32.dll")
 var timesFn=kernel.NewProc("GetSystemTimes")
@@ -14,6 +19,84 @@ var eventDLL=windows.NewLazySystemDLL("wevtapi.dll")
 var query=eventDLL.NewProc("EvtQuery")
 var next=eventDLL.NewProc("EvtNext")
 var closeEvt=eventDLL.NewProc("EvtClose")
+var tickFn=kernel.NewProc("GetTickCount64")
+var wininet=windows.NewLazySystemDLL("wininet.dll")
+var internetConnected=wininet.NewProc("InternetGetConnectedState")
+var versionOnce sync.Once
+var versionName string
+
+// Keep only printable identifier characters and bound the length accepted by API.
+func cleanText(s string,limit int)string{
+ out:=[]rune{}
+ for _,r:=range s{
+  if r>=0x20&&r!=0x7f&&r!='<'&&r!='>'{out=append(out,r)}
+  if len(out)>=limit{break}
+ }
+ return strings.TrimSpace(string(out))
+}
+
+func windowsVersion()string{
+ versionOnce.Do(func(){
+  k,err:=registry.OpenKey(registry.LOCAL_MACHINE,`SOFTWARE\Microsoft\Windows NT\CurrentVersion`,registry.QUERY_VALUE)
+  if err!=nil{return}
+  defer k.Close()
+  product,_,_:=k.GetStringValue("ProductName")
+  display,_,_:=k.GetStringValue("DisplayVersion")
+  build,_,_:=k.GetStringValue("CurrentBuildNumber")
+  if n,e:=strconv.Atoi(build);e==nil&&n>=22000&&strings.Contains(product,"Windows 10"){
+   product=strings.Replace(product,"Windows 10","Windows 11",1)
+  }
+  parts:=[]string{}
+  if product!=""{parts=append(parts,product)}
+  if display!=""{parts=append(parts,"("+display+")")}
+  if build!=""{parts=append(parts,build)}
+  versionName=cleanText(strings.Join(parts," "),90)
+ })
+ return versionName
+}
+
+func uptimeSeconds()(int,bool){
+ r,_,_:=tickFn.Call()
+ if r==0{return 0,false}
+ return int(r/1000),true
+}
+
+func networkUp()bool{
+ var flags uint32
+ r,_,_:=internetConnected.Call(uintptr(unsafe.Pointer(&flags)),0)
+ return r!=0
+}
+
+// Installed software names from the standard machine uninstall registry views.
+// Never read user documents, license keys or command lines.
+func inventory()[]string{
+ roots:=[]string{`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`,`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`}
+ seen:=map[string]bool{}
+ result:=[]string{}
+ for _,root:=range roots{
+  k,err:=registry.OpenKey(registry.LOCAL_MACHINE,root,registry.READ)
+  if err!=nil{continue}
+  names,err:=k.ReadSubKeyNames(-1)
+  k.Close()
+  if err!=nil{continue}
+  for _,sub:=range names{
+   sk,err:=registry.OpenKey(registry.LOCAL_MACHINE,root+`\`+sub,registry.QUERY_VALUE)
+   if err!=nil{continue}
+   name,_,_:=sk.GetStringValue("DisplayName")
+   sys,_,_:=sk.GetIntegerValue("SystemComponent")
+   parent,_,_:=sk.GetStringValue("ParentKeyName")
+   sk.Close()
+   name=cleanText(name,78)
+   key:=strings.ToLower(name)
+   if name==""||sys==1||parent!=""||seen[key]{continue}
+   seen[key]=true
+   result=append(result,name)
+   if len(result)>=50{sort.Strings(result);return result}
+  }
+ }
+ sort.Strings(result)
+ return result
+}
 
 // Only aggregate counts for fixed error categories. Never render event text,
 // user names, process names, device serials, command lines or file paths.
@@ -64,7 +147,9 @@ func measure(dir string,repair bool)(map[string]any,error){
  if err:=windows.GetDiskFreeSpaceEx(vol,&avail,&total,&free);err!=nil||total==0{return nil,errors.New("Нет данных о диске")}
  data:=map[string]any{"agent_version":version,"sample_id":nonce(),"measured_at":time.Now().Unix(),
   "cpu":max(0.0,min(cpu,100.0)),"ram":memory.Load,"disk":100*float64(total-free)/float64(total),
-  "cache_ok":cacheOK(dir),"remediation_enabled":repair}
+  "cache_ok":cacheOK(dir),"remediation_enabled":repair,"network":networkUp()}
+ if v:=windowsVersion();v!=""{data["windows_version"]=v}
+ if seconds,ok:=uptimeSeconds();ok{data["uptime"]=seconds}
  var power struct{ AC,Flag,Percent,Reserved byte;Remaining,Full uint32 }
  if r,_,_:=powerFn.Call(uintptr(unsafe.Pointer(&power)));r!=0{
   if power.Flag&128==0 && power.Percent<=100{data["battery"]=power.Percent}

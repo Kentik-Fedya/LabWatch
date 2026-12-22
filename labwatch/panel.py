@@ -20,6 +20,9 @@ class Pause(Body):
     paused:bool=Field(strict=True)
 class PairOptions(Body):
     allow_repair:bool=Field(default=False,strict=True)
+class DeviceEdit(Body):
+    label:str=Field(min_length=1,max_length=60)
+    room:str=Field(min_length=1,max_length=80)
 class PairCode(Body):
     code:str=Field(pattern=r"^LW-[A-Za-z0-9_-]{32}$")
 ThreadID=Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
@@ -29,13 +32,13 @@ class Credentials(Body):
     key:SecretStr|None=Field(default=None,min_length=8,max_length=2048)
     operators:list[Annotated[str,Field(max_length=200)]]|None=Field(default=None,max_length=2)
 class Question(Body):
-    text:str=Field(min_length=1,max_length=800)
+    text:str=Field(min_length=1,max_length=3500)
     device_id:DeviceCode|None=None
     external:bool=Field(default=False,strict=True)
     advisers:Literal["main","first","second","all"]="main"
     thread_id:ThreadID|None=None
     remember:bool=Field(default=False,strict=True)
-    history:list[Annotated[str,Field(min_length=1,max_length=800)]]=Field(default_factory=list,max_length=3)
+    history:list[Annotated[str,Field(min_length=1,max_length=3500)]]=Field(default_factory=list,max_length=6)
 class Member(Body):
     username:StaffCode
     role:Literal["curator","student"]
@@ -55,6 +58,12 @@ def routes(app,store,staff,account,actor,settings,surface):
     @app.post("/api/devices/{id}/pair")
     def pair(id:DeviceCode,b:PairOptions,user:Annotated[dict,Depends(staff)]):
         return store.begin_pair(id,actor(user),b.allow_repair)
+
+    @app.post("/api/devices/{id}/edit")
+    def edit_device(id:DeviceCode,b:DeviceEdit,user:Annotated[dict,Depends(staff)]):
+        if not b.label.strip() or not b.room.strip():
+            raise Fault(422,"Название и кабинет не могут быть пустыми")
+        return store.edit_device(id,b.label,b.room,actor(user))
 
     @app.post("/api/devices/{id}/pause")
     def pause(id:DeviceCode,b:Pause,user:Annotated[dict,Depends(staff)]):
@@ -121,7 +130,13 @@ def routes(app,store,staff,account,actor,settings,surface):
         thread=portal.get_thread(store,settings,owner,b.thread_id) if b.thread_id else None
         if thread and thread["device"]!=b.device_id:
             raise Fault(409,"При смене ПК начните новый диалог")
-        previous=[t for t in thread["turns"][-3:] if t.get("ai")] if thread else []
+        window=thread["turns"][-12:] if thread else []
+        recent=window
+        previous=[t for t in window if t.get("ai")][-4:]
+        # Built-in command results in this thread are passed as facts so the
+        # model can explain them without inventing new outcomes.
+        actions=[t for t in recent if not t.get("ai") and t.get("source") in
+                 ("Диагностика","Групповая проверка","План установки","Правила LabWatch")]
         history=[t["q"] for t in previous] if thread else b.history
         roster=settings.operators
         chosen={"main":[],"first":roster[:1],"second":roster[1:2],"all":roster}[b.advisers]
@@ -156,7 +171,7 @@ def routes(app,store,staff,account,actor,settings,surface):
                      "На каждом ноутбуке установку через WinGet подтверждает администратор Windows."),
                    "source":"План установки","ai":False,"plan":plan}
         else:
-            reply=assistant_reply(settings.advisor,store.snapshot(),b.device_id,q,b.external,history,chosen,answers)
+            reply=assistant_reply(settings.advisor,store.snapshot(),b.device_id,q,b.external,history,chosen,answers,actions)
         if b.remember or thread:
             reply["thread_id"]=portal.add_turn(store,settings,owner,thread,b.device_id,q,reply,credential=user["credential"])
         return reply

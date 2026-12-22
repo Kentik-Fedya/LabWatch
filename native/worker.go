@@ -60,9 +60,9 @@ func(c Config)loop(ctx context.Context,dir string,notices <-chan change,ticks <-
    if err!=nil && !errors.Is(err,conflict){continue}
    pending=nil
   }
-  data,err:=measure(dir,c.Repair);if err!=nil{continue}
   withLogs:=time.Since(lastLog)>=5*time.Minute||check!=""
-  if withLogs{data["system_events"]=summary()}
+  data,err:=measure(dir,c.Repair);if err!=nil{continue}
+  if withLogs{data["system_events"]=summary();data["software"]=inventory()}
   if check!=""{data["diagnostic_id"]=check}
   if len(notices)>0{continue}
   var r Reply

@@ -96,7 +96,7 @@ func run()error{
  if service{return svc.Run(name,monitor{root})}
  if len(os.Args)==1{return interactive()}
  if len(os.Args)==2 && os.Args[1]=="check"{return verifyConnection()}
- if len(os.Args)!=2{return errors.New("Проверка сети: .\\LabWatch-0.8.2.exe check. От имени администратора: .\\LabWatch-0.8.2.exe install | status | apps | remove")}
+ if len(os.Args)!=2{return errors.New("Проверка сети: .\\LabWatch-0.8.3.exe check. От имени администратора: .\\LabWatch-0.8.3.exe install | status | apps | remove")}
  if !windows.GetCurrentProcessToken().IsElevated(){return errors.New("Откройте PowerShell от имени администратора Windows.")}
  m,err:=mgr.Connect();if err!=nil{return err};defer m.Disconnect()
  if os.Args[1]=="install"{return install(m,root)}

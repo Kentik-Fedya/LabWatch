@@ -18,7 +18,7 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.2')+'.exe';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.3')+'.exe';
  const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
@@ -52,8 +52,19 @@ function deviceSetup(d){
 function pairOptions(){
  return '<label class="check-line"><input type="checkbox" name="allow_repair">Разрешить восстановление только кеша LabWatch после подтверждения сотрудником</label>'
 }
+function editDevice(id){
+ const d=snap.devices.find(x=>x.id===id);if(!d)return;
+ showDialog(dlgTop('Название и кабинет')+'<p class="muted">'+e(id)+'</p><form id="edit-device-form" data-id="'+e(id)+'">'+
+  '<label>Название<input name="label" required maxlength="60" value="'+e(d.label)+'"></label>'+
+  '<label>Кабинет или кампус<input name="room" required maxlength="80" value="'+e(d.room)+'"></label>'+
+  '<button class="primary">Сохранить</button></form>'+modalMsg);
+}
 function newPair(id){
  showDialog(dlgTop('Подключить заново')+'<p>Для '+e(id)+' будет подготовлен новый установщик. Прошлый код загрузки станет недействительным. Действующий агент потеряет доступ после привязки нового.</p><form id="pair-form" data-id="'+e(id)+'">'+pairOptions()+'<button class="primary">Создать установщик</button></form>'+modalMsg)
+}
+function uptimeText(sec){
+ const s=Number(sec||0),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+ return d?d+' д '+h+' ч':h?h+' ч '+m+' мин':m+' мин';
 }
 function inspect(id,live=false){
  const d=snap.devices.find(x=>x.id===id);if(!d)return;
@@ -72,13 +83,17 @@ function inspect(id,live=false){
  btn('ask-device',ico('assistant')+' Спросить помощника',id)+btn('qr','QR-метка',id)+
  (!d.issued?btn('issue-device','Выдать',id,'flat'):btn('quick-return','Вернуть',id,'flat'))+'</div>';
  const management=real&&admin?'<h3>Управление агентом</h3><div class="actions">'+
+ btn('edit-device','Название и кабинет',id,'flat')+
  (managed?btn(d.paused?'resume':'pause',d.paused?'Возобновить сбор':'Приостановить сбор',id):'')+
  (snap.installer?btn('pair-new','Подключить заново',id):'')+
  (!managed&&!snap.installer?btn('rotate-token','Перевыпустить токен',id,'flat'):'')+(d.connected||d.pair_pending?btn('detach','Отозвать доступ',id,'danger'):'')+btn('remove','Удалить из парка',id,'danger')+
  '</div><p class="small muted">Пауза оставляет только проверку разрешения на сбор. Отзыв остановит связь. Для удаления службы на ПК откройте скачанный установщик ещё раз и подтвердите удаление.</p>':'';
+ const meta=[d.windows_version?'Windows: '+e(d.windows_version):'',d.uptime!=null?'Работает: '+uptimeText(d.uptime):'',d.network!=null?'Сеть: '+(d.network?'доступна':'нет'):''].filter(Boolean).join(' · ');
+ const software=d.software?.length?'<details><summary>Установленные программы · '+d.software.length+'</summary><p class="small">'+e(d.software.join(', '))+'</p>'+(d.software_at?'<p class="small muted">Снимок · '+dt(d.software_at)+'</p>':'')+'</details>':'';
  const html=dlgTop(d.label)+'<p class="muted">'+e(id)+' · '+e(d.room)+' · '+(real?(managed?'Агент '+e(d.agent_version):'Реальный ПК'):'Симуляция')+'</p>'+
+ (meta?'<p class="small muted">'+meta+'</p>':'')+
  '<div class="detail-grid"><div>Состояние<strong>'+deviceBadge(d)+'</strong></div><div>CPU'+metric(d.cpu)+'</div><div>RAM'+metric(d.ram)+'</div><div>Диск'+metric(d.disk)+'</div><div>Заряд<strong>'+batteryMetric(d)+'</strong></div><div>Последний замер<strong>'+dt(d.last_seen)+'</strong></div></div>'+
- (d.fresh&&d.charging!=null?'<p>'+(d.charging?'Питание подключено':'Работает от батареи')+'</p>':'')+
+ (d.fresh&&d.charging!=null?'<p>'+(d.charging?'Питание подключено':'Работает от батареи')+'</p>':'')+software+
  (d.readiness_reason?'<p class="note">'+e(d.readiness_reason)+'</p>':'')+
  (pending?'<p class="note">'+e(pending)+'</p>':'')+evs+
  (links?'<div class="actions">'+links+'</div>':'')+controls+management+modalMsg;
@@ -96,6 +111,7 @@ function handleDesk(a,id,t){
  if(a==='new-device'){go('devices');$('#register-form input')?.focus();return true}
  if(a==='device'){inspect(id);return true}
  if(a==='pair-new'){desk.detail=null;newPair(id);return true}
+ if(a==='edit-device'){editDevice(id);return true}
  if(a==='ai-settings'){aiSettings();return true}
  if(a==='ask-device'){newChat(id);go('assistant');return true}
  if(a==='issue-device'){checkoutData={device:id,borrower:'',manual_confirmed:false};go('checkout');$('#checkout-form input[name=borrower]')?.focus();return true}
@@ -137,6 +153,10 @@ function deskSubmit(f,formID){
  const value=k=>String(data.get(k)||'').trim();
  if(formID==='assistant-form')return sendChat(value('question'));
  return actionWork(async()=>{
+  if(formID==='edit-device-form'){
+   await json('/api/devices/'+encodeURIComponent(f.dataset.id)+'/edit',{label:value('label'),room:value('room')});
+   hideDialog();desk.detail=null;notify('Название и кабинет сохранены');return
+  }
   if(formID==='pair-form'){
    const r=await json('/api/devices/'+encodeURIComponent(f.dataset.id)+'/pair',{allow_repair:data.has('allow_repair')});deviceSetup(r)
   }

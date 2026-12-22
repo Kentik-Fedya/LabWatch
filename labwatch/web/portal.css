@@ -105,6 +105,8 @@ button[data-page="assistant"]::before{top:-14px}
 .bot-title,.waiting{display:flex;align-items:center;gap:9px;color:var(--ink);font-size:14px}
 .bot-title .ico,.waiting .ico{color:var(--accent);width:21px;height:21px}
 .bot-text,.opinion div,.check-status{margin:10px 0;white-space:pre-wrap;line-height:1.68;font-size:15px}.bot-text code{background:var(--tint);padding:1px 5px}
+.bot-text .code-block{margin:12px 0;padding:12px 14px;background:var(--tint);border:1px solid var(--line);border-radius:10px;overflow:auto;white-space:pre;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink)}
+.bot-text .code-block code{background:none;padding:0;font:inherit}
 .opinion{border-inline-start:2px solid var(--ring);padding:3px 13px;color:var(--text);margin-top:8px}
 .opinion summary{cursor:pointer;color:var(--strong);width:fit-content;font-weight:550}
 .answer-tools{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:6px}

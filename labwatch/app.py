@@ -19,13 +19,15 @@ class BoundedBody:
  def __init__(self,app,limit=16384):self.app=app;self.limit=limit
  async def __call__(self,scope,receive,send):
   if scope["type"]!="http":return await self.app(scope,receive,send)
+  # A free-chat request may carry a long question plus four previous questions.
+  limit=131072 if scope.get("path")=="/api/assistant" else self.limit
   data=bytearray()
   async def read():
    for _ in range(256):
     msg=await receive()
     if msg["type"]=="http.disconnect":return False
     part=msg.get("body",b"")
-    if len(data)+len(part)>self.limit:
+    if len(data)+len(part)>limit:
      await JSONResponse({"detail":"Слишком большой запрос"},status_code=413)(scope,receive,send);return False
     data.extend(part)
     if not msg.get("more_body",False):return True
@@ -61,6 +63,10 @@ class SystemEvents(Body):
  crashes:int|None=Field(default=None,ge=0,le=30,strict=True)
 class Telemetry(Body):
  agent_version:Annotated[str,Field(pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")]|None=None
+ windows_version:Annotated[str,Field(min_length=1,max_length=100,pattern=r"^[^\x00-\x1f<>]{1,100}$")]|None=None
+ uptime:Annotated[int,Field(ge=0,le=2000000000,strict=True)]|None=None
+ network:Annotated[bool,Field(strict=True)]|None=None
+ software:list[Annotated[str,Field(min_length=1,max_length=80)]]|None=Field(default=None,max_length=50)
  system_events:SystemEvents|None=None
  diagnostic_id:SampleID|None=None
  sample_id:SampleID
@@ -137,7 +143,8 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   raw=request.headers.get("content-length")
   if raw:
    try:
-    if int(raw)>16384:return JSONResponse({"detail":"Слишком большой запрос"},status_code=413)
+    if int(raw)>(131072 if path=="/api/assistant" else 16384):
+     return JSONResponse({"detail":"Слишком большой запрос"},status_code=413)
    except ValueError:return JSONResponse({"detail":"Неверный размер запроса"},status_code=400)
   response=await call_next(request)
   response.headers["Cache-Control"]="no-store"
@@ -207,7 +214,8 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  def explain(id:int):
   snap=store.snapshot();inc=next((x for x in snap["incidents"] if x["id"]==id),None)
   if not inc:raise HTTPException(404,"Инцидент не найден")
-  dev=next(x for x in snap["devices"] if x["id"]==inc["device_id"])
+  dev=next((x for x in snap["devices"] if x["id"]==inc["device_id"]),None)
+  if not dev:raise HTTPException(404,"Устройство инцидента недоступно")
   metrics={k:dev[k] for k in ("cpu","ram","disk","battery","charging","cache_ok","fresh")}
   return settings.advisor.explain(inc["kind"],inc["diagnosis"],metrics)
  @app.post("/api/sim")
