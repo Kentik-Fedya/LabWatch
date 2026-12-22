@@ -297,13 +297,13 @@ class Advisor:
             conn.request("POST", url.path, json.dumps(payload,ensure_ascii=False).encode(), headers)
             resp = conn.getresponse()
             if resp.status in (401,403):
-                return fallback("API отклонил ключ или доступ. Проверьте настройки провайдера.")
+                return fallback(f"Провайдер {cfg.provider} отклонил ключ или доступ. Проверьте, что ключ выпущен именно этим провайдером (например, ключ SandBase работает только с провайдером SandBase), и выберите правильного провайдера в настройках.")
             if resp.status == 429:
                 return fallback("Провайдер ограничил частоту запросов или исчерпан лимит.")
             if resp.status == 402:
                 return fallback("Провайдер требует оплату или пополнение баланса.")
             if resp.status != 200:
-                return fallback(f"API вернул HTTP {resp.status}. Проверьте адрес, ID модели и формат API.")
+                return fallback(f"Провайдер {cfg.provider} вернул HTTP {resp.status} для модели {cfg.model}. Проверьте ID модели в каталоге провайдера и формат API.")
             raw = resp.read(MAX_REPLY+1)
             if len(raw) > MAX_REPLY:
                 raise ValueError("large response")

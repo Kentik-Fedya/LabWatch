@@ -187,6 +187,19 @@ class FreeChat(unittest.TestCase):
         self.assertIsNone(d["software"])
         self.assertIsNone(d["network"])
 
+    def test_wrong_provider_error_is_actionable_and_hides_key(self):
+        from labwatch.ai import AIConfig, Advisor
+        key = "sk-" + "b" * 40
+        cfg = AIConfig("DeepSeek", "https://api.deepseek.com", "deepseek-v4-flash", key)
+        with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
+            res = conn.return_value.getresponse.return_value
+            res.status = 401
+            out = Advisor(cfg).explain("cpu", "d", {"cpu": 95})
+        self.assertFalse(out["ai"])
+        self.assertIn("SandBase", out["text"])
+        self.assertIn("DeepSeek", out["text"])
+        self.assertNotIn(key, out["text"])
+
     def test_deepseek_defaults_offer_pro_and_v32(self):
         from labwatch.assistant import operators_for
         from labwatch.ai import AIConfig

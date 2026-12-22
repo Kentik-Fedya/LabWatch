@@ -16,7 +16,7 @@ function aiSettings(){
   const current=snap.ai_provider||'SandBase';
   const options=providers.map(p=>'<option value="'+e(p.name)+'" data-model="'+e(p.suggested)+'" '+(p.name===current?'selected':'')+'>'+e(p.name)+'</option>').join('');
   const main=snap.ai_model||providers.find(x=>x.name===current)?.suggested||'';
-  const defaults=name=>name==='SandBase'?['deepseek/deepseek-v3.2','deepseek/deepseek-v4-pro']:name==='DeepSeek'?['deepseek-v4-pro','']:['',''];
+  const defaults=name=>name==='SandBase'?['deepseek/deepseek-v4-pro','deepseek/deepseek-v3.2']:name==='DeepSeek'?['deepseek-v4-pro','deepseek-v3.2']:['',''];
   const ops=snap.ai_model?snap.operators:defaults(current);
   showDialog(dlgTop('Модели и ключ API')+'<form id="model-form" class="stack" autocomplete="off">'+
    '<label>Провайдер<select name="provider" id="provider">'+options+'</select></label>'+
