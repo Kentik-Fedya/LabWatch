@@ -52,6 +52,14 @@ func(c Config)loop(ctx context.Context,dir string,notices <-chan change,ticks <-
    wasPaused:=paused
    paused=false
    if actionID.MatchString(policy.Diagnostic){check=policy.Diagnostic}
+   if policy.Command!=nil && actionID.MatchString(policy.Command.ID) && policy.Command.Text!="" && len(policy.Command.Text)<=4000{
+    cctx,cancel:=context.WithTimeout(ctx,20*time.Second)
+    code,output,reason,truncated:=runCommand(cctx,policy.Command.Text)
+    cancel()
+    result:=map[string]any{"id":policy.Command.ID,"exit_code":code,"output":output,"truncated":truncated}
+    if reason!=""{result["error"]=reason}
+    if err:=post(ctx,"command-result",result,&Reply{});errors.Is(err,revoked){return err}
+   }
    if !wasPaused && check==""{continue}
   }
   if pending!=nil{

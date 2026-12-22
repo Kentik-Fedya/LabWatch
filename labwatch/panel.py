@@ -23,6 +23,9 @@ class PairOptions(Body):
 class DeviceEdit(Body):
     label:str=Field(min_length=1,max_length=60)
     room:str=Field(min_length=1,max_length=80)
+class CommandBody(Body):
+    text:str=Field(min_length=1,max_length=4000)
+CommandID=Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
 class PairCode(Body):
     code:str=Field(pattern=r"^LW-[A-Za-z0-9_-]{32}$")
 ThreadID=Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
@@ -72,6 +75,18 @@ def routes(app,store,staff,account,actor,settings,surface):
     @app.post("/api/devices/{id}/diagnose")
     def diagnose(id:DeviceCode,user:Annotated[dict,Depends(staff)]):
         return store.request_diagnostics(id,actor(user))
+
+    @app.post("/api/devices/{id}/command")
+    def command(id:DeviceCode,b:CommandBody,user:Annotated[dict,Depends(staff)]):
+        return store.queue_command(id,b.text,actor(user))
+
+    @app.get("/api/devices/{id}/commands")
+    def commands(id:DeviceCode,user:Annotated[dict,Depends(staff)]):
+        return {"commands":store.commands(id)}
+
+    @app.post("/api/commands/{id}/cancel")
+    def cancel_command(id:CommandID,user:Annotated[dict,Depends(staff)]):
+        return store.cancel_command(id,actor(user))
 
     @app.post("/api/devices/{id}/detach")
     def detach(id:DeviceCode,user:Annotated[dict,Depends(staff)]):
@@ -163,7 +178,7 @@ def routes(app,store,staff,account,actor,settings,surface):
                 store.request_diagnostics(target,actor(user))
                 reply={"text":"Запрос передан. Жду свежий замер и проверку журнала Windows.","source":"Диагностика","ai":False,"check":target}
             else:
-                reply=assistant_reply(settings.advisor,store.snapshot(),target,q,False,[])
+                reply=assistant_reply(settings.advisor,store.snapshot(),target,q,False,[],recent_commands=store.commands(target,limit=3))
                 reply["device"]=target
         elif plan:
             reply={"text":"Проверьте программу и список ПК. Заявка появится после подтверждения. "+
@@ -171,7 +186,8 @@ def routes(app,store,staff,account,actor,settings,surface):
                      "На каждом ноутбуке установку через WinGet подтверждает администратор Windows."),
                    "source":"План установки","ai":False,"plan":plan}
         else:
-            reply=assistant_reply(settings.advisor,store.snapshot(),b.device_id,q,b.external,history,chosen,answers,actions)
+            recent_commands=store.commands(b.device_id,limit=3) if b.device_id else ()
+            reply=assistant_reply(settings.advisor,store.snapshot(),b.device_id,q,b.external,history,chosen,answers,actions,recent_commands)
         if b.remember or thread:
             reply["thread_id"]=portal.add_turn(store,settings,owner,thread,b.device_id,q,reply,credential=user["credential"])
         return reply

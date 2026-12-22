@@ -3,7 +3,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const nodes=new Map(), listeners=new Map();
 const get=sel=>{if(!nodes.has(sel))nodes.set(sel,{innerHTML:'',textContent:'',value:'',open:false,classList:{add(){},remove(){},toggle(){}},addEventListener(){},showModal(){this.open=true},close(){this.open=false}});return nodes.get(sel)};
-const ctx=vm.createContext({console,AbortController,location:{origin:'https://test.invalid'},document:{querySelector:get,querySelectorAll:()=>[],addEventListener(type,fn,capture){if(!listeners.has(type))listeners.set(type,[]);listeners.get(type).push({fn,capture})},activeElement:null},sessionStorage:{removeItem(){}},setInterval(){},setTimeout(){},clearTimeout(){},URL,FormData:class{constructor(form){this.form=form}*[Symbol.iterator](){yield* Object.entries(this.form.fields)} }});
+const ctx=vm.createContext({console,AbortController,location:{origin:'https://test.invalid'},document:{querySelector:get,querySelectorAll:()=>[],addEventListener(type,fn,capture){if(!listeners.has(type))listeners.set(type,[]);listeners.get(type).push({fn,capture})},activeElement:null},sessionStorage:{removeItem(){}},setInterval(){},setTimeout(){},clearTimeout(){},URL,FormData:class{constructor(form){this.form=form}*[Symbol.iterator](){yield* Object.entries(this.form.fields)} },confirm:()=>true});
 for (const name of ['views','workspace','portal','app']) vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../labwatch/web/'+name+'.js'),'utf8'),ctx);
 const run=x=>vm.runInContext(x,ctx);
 assert.doesNotMatch(run("answerText('<script>alert(1)</script>')"),/<script>/);
@@ -17,6 +17,18 @@ assert.equal(run("formObj({getAttribute:()=> 'checkout-form',fields:{device:'QA-
 run("tokenDialog('QA-01','temporary-device-token')");assert.match(get('#dialog-content').innerHTML,/https:\/\/test.invalid/);
 run('snap.devices=[]');assert.match(run('readiness()'),/Сначала зарегистрируйте/);
 console.log('PASS: UI checkout/return suggestions, manual confirmation, power+loan badges, device instructions, empty readiness');
+run("snap.devices=[{id:'QA-04',label:'Test',room:'QA',state:'ready',kind:'real',fresh:true,agent_version:'0.8.4',connected:true,paused:false,battery:80,disk_health:'warning',temperature:48.5,readiness_reason:'SMART: состояние диска требует проверки'}];inspect('QA-04')");
+let term=get('#dialog-content').innerHTML;
+assert.match(term,/Терминал PowerShell/);assert.match(term,/48\.5 °C/);assert.match(term,/Предупреждение/);assert.match(term,/data-action="run-command"/);assert.match(term,/maxlength="4000"/);
+run("snap.devices[0].agent_version='0.8.3';inspect('QA-04')");
+assert.match(get('#dialog-content').innerHTML,/после обновления агента до 0.8.4/);
+assert.doesNotMatch(get('#dialog-content').innerHTML,/id="terminal-input"/);
+run("snap.staff.role='student';snap.devices[0].agent_version='0.8.4';inspect('QA-04')");
+assert.doesNotMatch(get('#dialog-content').innerHTML,/Терминал PowerShell/);
+run("snap.staff.role='curator';desk.commands=[{id:'a',status:'done',exit_code:0,command:'<b>x</b>',output:'<script>x</script>',created:1}];desk.commandDevice='QA-04'");
+const hist=run("commandHistory('QA-04')");
+assert.match(hist,/&lt;b&gt;/);assert.doesNotMatch(hist,/<script>/);assert.match(hist,/Выполнено/);
+console.log('PASS: terminal command UI, model version gate, temperature and SMART display, escaped output');
 
 // Reproduce a device creation click and Enter without native form navigation.
 (async()=>{
@@ -65,7 +77,7 @@ console.log('PASS: UI checkout/return suggestions, manual confirmation, power+lo
  assert.match(run('devices()'),/Подготовить файл/);
  await handleClick(click);
  assert.deepEqual(requests.filter(x=>x.path==='/api/devices').at(-1).body,{id:'QA-03',label:'Test',room:'QA',pair:true,allow_repair:false});
- assert.match(get('#dialog-content').innerHTML,/Скачать LabWatch-0.8.3.exe/);
+ assert.match(get('#dialog-content').innerHTML,/Скачать LabWatch-0.8.4.exe/);
  assert.doesNotMatch(get('#dialog-content').innerHTML,/one-time|staff-key/);
  run("hideDialog();snap.devices=[{id:'QA-03',label:'Test',room:'QA',state:'ready',kind:'real',fresh:true,agent_version:'0.7.0',connected:true}];inspect('QA-03')");
  assert.match(get('#dialog-content').innerHTML,/Приостановить сбор/);
@@ -76,6 +88,25 @@ console.log('PASS: UI checkout/return suggestions, manual confirmation, power+lo
  assert.doesNotMatch(run('devices()'),/register-form/);
  run("hideDialog();snap.staff.role='curator'");
  console.log('PASS: personal EXE request, no secrets in HTML, curator and student controls');
+ ctx.fetch=async(path,opts)=>{
+  requests.push({path,method:opts.method,body:opts.body&&JSON.parse(opts.body),auth:opts.headers.Authorization});
+  if(path==='/api/devices/QA-03/command')return {ok:true,status:200,json:async()=>({id:'c'.repeat(32),status:'queued'})};
+  if(path==='/api/devices/QA-03/commands')return {ok:true,status:200,json:async()=>({commands:[{id:'c'.repeat(32),status:'queued',command:'Get-Date',created:1}]})};
+  if(path==='/api/state')return {ok:true,status:200,json:async()=>run('snap')};
+  throw Error('Unexpected request '+path);
+ };
+ run("token='staff-key';snap.staff.role='curator';snap.devices=[{id:'QA-03',label:'Test',room:'QA',state:'ready',kind:'real',fresh:true,agent_version:'0.8.4',connected:true,paused:false}];busy=false");
+ run("inspect('QA-03')");
+ run("desk.commandDraft='Get-Date'");
+ get('#terminal-input').value='Get-Date';
+ assert.equal(run("handleDesk('run-command','QA-03')"),true);
+ await new Promise(r=>setTimeout(r,40));
+ const sent=requests.filter(x=>x.path==='/api/devices/QA-03/command');
+ assert.equal(sent.length,1);assert.deepEqual(sent[0].body,{text:'Get-Date'});
+ assert.match(get('#dialog-content').innerHTML,/Терминал PowerShell/);
+ assert.equal(run("desk.commandDraft"),'');
+ run('hideDialog()');
+ console.log('PASS: terminal command confirmation, POST payload, draft reset');
  ctx.fetch=async()=>({status:401,ok:false});
  form.reportValidity=()=>true;
  await handleClick(click);

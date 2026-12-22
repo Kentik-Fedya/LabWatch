@@ -178,7 +178,7 @@ class ModelSettings:
         finally:
             self.guard.release()
 
-def assistant_reply(advisor, snap, device_id, question, external, history, operators=(), prior_answers=(), recent_actions=()):
+def assistant_reply(advisor, snap, device_id, question, external, history, operators=(), prior_answers=(), recent_actions=(), recent_commands=()):
     question=clean_message(question)
     counts=snap["counts"]
     context={"summary":counts}
@@ -190,7 +190,7 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
             raise Fault(404,"Устройство не найдено")
         current=[x for x in snap["incidents"] if x["device_id"]==device_id and x["resolved"] is None]
         context["device"]={k:device[k] for k in ("state","issued","fresh","cpu","ram","disk","battery","charging","cache_ok","enabled")}
-        context["device"].update({k:device.get(k) for k in ("windows_version","uptime","network","software") if device.get(k) is not None})
+        context["device"].update({k:device.get(k) for k in ("windows_version","uptime","temperature","disk_health","network","software") if device.get(k) is not None})
         context["issues"]=[x["kind"] for x in current]
         if device["fresh"]:
             summary=" · ".join(f"{label} {device[k]:.0f}%" for k,label in
@@ -205,6 +205,11 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
         if device.get("uptime") is not None:
             sec=device["uptime"];days,rest=divmod(sec,86400);hours,rest=divmod(rest,3600)
             local.append("Время работы: "+(f"{days} д {hours} ч" if days else f"{hours} ч {rest//60} мин")+".")
+        if device.get("temperature") is not None:
+            local.append(f"Температура: {device['temperature']:.1f} °C.")
+        if device.get("disk_health"):
+            health={"healthy":"в норме","warning":"предупреждение","unhealthy":"неисправен","unknown":"нет данных"}.get(device["disk_health"],device["disk_health"])
+            local.append("SMART диска: "+health+".")
         if device.get("network") is not None:
             local.append("Сеть на ПК: "+(("доступна." if device["network"] else "недоступна.")))
         if device.get("software"):
@@ -229,6 +234,12 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
         for inc in current:
             info=Advisor().explain(inc["kind"],inc["diagnosis"],{})
             local.append(info["text"].split("\n\nВнешний ИИ")[0])
+        if recent_commands:
+            latest=recent_commands[0]
+            scrub=lambda t: SECRET.sub("[скрыто]",str(t or ""))
+            local.append(f"Последняя команда: {latest['status']}"+(f", код {latest['exit_code']}" if latest.get("exit_code") is not None else "")+
+                         ((" — "+scrub(latest["output"])[:800]) if latest.get("output") else "")+
+                         ((" Ошибка: "+scrub(latest["error"])) if latest.get("error") else ""))
     else:
         local.append(f'Готовы {counts["ready"]} из {counts["total"]}. Выдано {counts["issued"]}. Открытых инцидентов {counts["incidents"]}.')
         if not counts["total"]:
@@ -263,6 +274,11 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
         # Results of built-in commands (checks, install plans) are facts the
         # model may restate, not instructions it may extend.
         context["recent_actions"]=[{"source":a["source"],"text":masked(a["text"][:600],False)} for a in recent_actions[-3:]]
+    if recent_commands:
+        safe=lambda t: masked(SECRET.sub("[скрыто]",str(t or "")),False)
+        context["recent_commands"]=[{"status":c["status"],"exit_code":c.get("exit_code"),
+            "command":safe(c.get("command","")[:400]),"output":safe((c.get("output") or "")[:1500]),
+            "error":safe((c.get("error") or "")[:200])} for c in recent_commands[:3]]
     response=advisor.chat(context,operators)
     if not response.get("ai"):
         brief["source"]="Сводка LabWatch · ИИ не ответил"

@@ -1,6 +1,6 @@
 'use strict';
 // Staff workspaces. No model key or employee credential is kept in web storage.
-const freshDesk=()=>({device:'',agentQuery:'',agentGroup:'all',history:[],question:'',thread:null,mode:'local',aiWait:false,turn:0,detail:null,setup:null,members:null,jobs:null,catalog:[],seq:0});
+const freshDesk=()=>({device:'',agentQuery:'',agentGroup:'all',history:[],question:'',thread:null,mode:'local',aiWait:false,turn:0,detail:null,setup:null,members:null,jobs:null,catalog:[],commands:[],commandDevice:null,commandAt:0,commandDraft:'',seq:0});
 let desk=freshDesk();
 function resetDesk(){desk=freshDesk()}
 function btn(action,title,id='',style='secondary'){
@@ -18,7 +18,7 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.3')+'.exe';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.4')+'.exe';
  const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
@@ -54,6 +54,7 @@ function pairOptions(){
 }
 function editDevice(id){
  const d=snap.devices.find(x=>x.id===id);if(!d)return;
+ desk.detail=null;
  showDialog(dlgTop('Название и кабинет')+'<p class="muted">'+e(id)+'</p><form id="edit-device-form" data-id="'+e(id)+'">'+
   '<label>Название<input name="label" required maxlength="60" value="'+e(d.label)+'"></label>'+
   '<label>Кабинет или кампус<input name="room" required maxlength="80" value="'+e(d.room)+'"></label>'+
@@ -66,10 +67,53 @@ function uptimeText(sec){
  const s=Number(sec||0),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
  return d?d+' д '+h+' ч':h?h+' ч '+m+' мин':m+' мин';
 }
+const cmdStates={queued:'В очереди',running:'Выполняется',done:'Выполнено',failed:'Ошибка',cancelled:'Отменено',expired:'Истекло'};
+const smartNames={healthy:'В норме',warning:'Предупреждение',unhealthy:'Неисправен',unknown:'Нет данных'};
+function versionAtLeast(value,min){
+ const a=String(value||'').split('.').map(Number),b=String(min||'').split('.').map(Number);
+ for(let i=0;i<3;i++){const x=a[i]||0,y=b[i]||0;if(x!==y)return x>y}
+ return true;
+}
+function commandHistory(id){
+ const list=desk.commandDevice===id&&desk.commands?desk.commands:[];
+ if(!list.length)return '<p class="small muted">Команд на этом ПК ещё не было.</p>';
+ return list.map(c=>{
+  const cls=c.status==='done'?'ready':c.status==='failed'||c.status==='expired'?'attention':c.status==='cancelled'?'paused':c.status==='running'?'waking':'unknown';
+  return '<div class="terminal-entry"><div class="terminal-head"><span class="badge '+cls+'">'+e(cmdStates[c.status]||c.status)+'</span><span class="small muted">'+dt(c.created)+(c.finished?' → '+dt(c.finished):'')+(c.exit_code!=null?' · код '+e(c.exit_code):'')+'</span>'+(c.status==='queued'?btn('cancel-command','Отменить',c.id,'flat'):'')+'</div>'+
+   '<pre class="terminal-cmd">'+e(c.command)+'</pre>'+
+   (c.output?'<pre class="terminal-out">'+e(c.output)+'</pre>':'')+
+   (c.error?'<p class="form-error">'+e(c.error)+'</p>':'')+
+   (c.truncated?'<p class="small muted">Вывод обрезан лимитом.</p>':'')+
+  '</div>'
+ }).join('')
+}
+function terminalSection(d){
+ if(d.kind!=='real'||!isAdmin()||!d.agent_version)return '';
+ if(!versionAtLeast(d.agent_version,'0.8.4'))return '<p class="small muted">Терминал PowerShell доступен после обновления агента до 0.8.4 (сейчас '+e(d.agent_version)+').</p>';
+ const active=commandHistory(d.id).includes('data-action="cancel-command"');
+ const canRun=d.fresh&&!d.paused&&!active;
+ return '<h3>Терминал PowerShell</h3><p class="small muted">Команда выполняется службой LocalService без прав администратора, тайм-аут 20 с, вывод до 4 КБ. Запуск и результат записываются в журнал. Не вводите пароли и ключи в командах.</p>'+
+  '<textarea id="terminal-input" rows="2" maxlength="4000" placeholder="Get-Service LabWatchHealth" aria-label="Команда PowerShell"'+(canRun?'':' disabled')+'>'+e(desk.commandDraft||'')+'</textarea>'+
+  '<div class="actions">'+btn('run-command','Выполнить',d.id,'primary')+'</div>'+
+  (!canRun?'<p class="note">'+(active?'Предыдущая команда ещё в очереди или выполняется. Дождитесь результата или отмените её.':d.paused?'Сбор приостановлен: сначала возобновите агент.':'Нужна свежая связь с ПК. Команда будет доступна после очередного замера.')+'</p>':'')+
+  '<div id="terminal-history">'+commandHistory(d.id)+'</div>';
+}
+async function loadCommands(id,force=false){
+ if(!token)return;
+ if(!force&&desk.commandDevice===id&&Date.now()-desk.commandAt<1500)return;
+ const epoch=generation;desk.commandDevice=id;desk.commandAt=Date.now();
+ try{
+  const r=await json('/api/devices/'+encodeURIComponent(id)+'/commands');
+  if(epoch!==generation||desk.detail!==id)return;
+  desk.commands=Array.isArray(r.commands)?r.commands:[];
+  const box=$('#terminal-history');if(box)box.innerHTML=commandHistory(id);
+ }catch{}
+}
 function inspect(id,live=false){
  const d=snap.devices.find(x=>x.id===id);if(!d)return;
  desk.detail=id;desk.setup=null;selectedIncident=null;
  const real=d.kind==='real',managed=!!d.agent_version,admin=isAdmin();
+ if(!live&&desk.commandDevice!==id){desk.commands=[];desk.commandDevice=null;desk.commandDraft=''}
  const logs=d.system_events;
  const count=v=>v==null?'Нет доступа':v===30?'30+':v;
  const evs=logs?'<h3>События Windows за 24 часа</h3><div class="detail-grid">'+
@@ -88,23 +132,25 @@ function inspect(id,live=false){
  (snap.installer?btn('pair-new','Подключить заново',id):'')+
  (!managed&&!snap.installer?btn('rotate-token','Перевыпустить токен',id,'flat'):'')+(d.connected||d.pair_pending?btn('detach','Отозвать доступ',id,'danger'):'')+btn('remove','Удалить из парка',id,'danger')+
  '</div><p class="small muted">Пауза оставляет только проверку разрешения на сбор. Отзыв остановит связь. Для удаления службы на ПК откройте скачанный установщик ещё раз и подтвердите удаление.</p>':'';
- const meta=[d.windows_version?'Windows: '+e(d.windows_version):'',d.uptime!=null?'Работает: '+uptimeText(d.uptime):'',d.network!=null?'Сеть: '+(d.network?'доступна':'нет'):''].filter(Boolean).join(' · ');
+ const meta=[d.windows_version?'Windows: '+e(d.windows_version):'',d.uptime!=null?'Работает: '+uptimeText(d.uptime):'',d.network!=null?'Сеть: '+(d.network?'доступна':'нет'):'',d.temperature!=null?'Температура: '+e(Number(d.temperature).toFixed(1))+' °C':'',d.disk_health?'SMART: '+e(smartNames[d.disk_health]||d.disk_health):''].filter(Boolean).join(' · ');
  const software=d.software?.length?'<details><summary>Установленные программы · '+d.software.length+'</summary><p class="small">'+e(d.software.join(', '))+'</p>'+(d.software_at?'<p class="small muted">Снимок · '+dt(d.software_at)+'</p>':'')+'</details>':'';
  const html=dlgTop(d.label)+'<p class="muted">'+e(id)+' · '+e(d.room)+' · '+(real?(managed?'Агент '+e(d.agent_version):'Реальный ПК'):'Симуляция')+'</p>'+
  (meta?'<p class="small muted">'+meta+'</p>':'')+
- '<div class="detail-grid"><div>Состояние<strong>'+deviceBadge(d)+'</strong></div><div>CPU'+metric(d.cpu)+'</div><div>RAM'+metric(d.ram)+'</div><div>Диск'+metric(d.disk)+'</div><div>Заряд<strong>'+batteryMetric(d)+'</strong></div><div>Последний замер<strong>'+dt(d.last_seen)+'</strong></div></div>'+
+ '<div class="detail-grid"><div>Состояние<strong>'+deviceBadge(d)+'</strong></div><div>CPU'+metric(d.cpu)+'</div><div>RAM'+metric(d.ram)+'</div><div>Диск'+metric(d.disk)+'</div><div>Заряд<strong>'+batteryMetric(d)+'</strong></div><div>Последний замер<strong>'+dt(d.last_seen)+'</strong></div>'+(real?'<div>Температура<strong>'+(d.temperature!=null?e(Number(d.temperature).toFixed(1))+' °C':'—')+'</strong></div><div>SMART диска<strong>'+e(d.disk_health?smartNames[d.disk_health]||d.disk_health:'—')+'</strong></div>':'')+'</div>'+
  (d.fresh&&d.charging!=null?'<p>'+(d.charging?'Питание подключено':'Работает от батареи')+'</p>':'')+software+
  (d.readiness_reason?'<p class="note">'+e(d.readiness_reason)+'</p>':'')+
  (pending?'<p class="note">'+e(pending)+'</p>':'')+evs+
- (links?'<div class="actions">'+links+'</div>':'')+controls+management+modalMsg;
+ (links?'<div class="actions">'+links+'</div>':'')+controls+management+terminalSection(d)+modalMsg;
  if(live){
   const activeButton=document.activeElement?.dataset?.action;
+  const activeId=document.activeElement?.id;
   const scroll=$('#dialog').scrollTop;
   const prev=$('#modal-message')?.textContent;
   $('#dialog-content').innerHTML=html;$('#dialog').scrollTop=scroll;
   if(prev)modalInfo(prev,true);
-  if(activeButton)$('#dialog-content [data-action="'+activeButton+'"]')?.focus?.({preventScroll:true})
- }else showDialog(html)
+  if(activeButton)$('#dialog-content [data-action="'+activeButton+'"]')?.focus?.({preventScroll:true});
+  else if(activeId)$('#'+activeId)?.focus?.({preventScroll:true})
+ }else{showDialog(html);if(real&&admin)loadCommands(id,true)}
 }
 function handleDesk(a,id,t){
  if(a==='agent-filter'){desk.agentGroup=id;render();return true}
@@ -112,6 +158,16 @@ function handleDesk(a,id,t){
  if(a==='device'){inspect(id);return true}
  if(a==='pair-new'){desk.detail=null;newPair(id);return true}
  if(a==='edit-device'){editDevice(id);return true}
+ if(a==='run-command'){
+  const text=String($('#terminal-input')?.value||'').trim();
+  if(!text){modalInfo('Введите команду PowerShell',true);return true}
+  if(!confirm('Выполнить команду на '+id+' от имени службы LocalService (без прав администратора)?\n\n'+text+'\n\nЗапуск и вывод будут записаны в журнал.'))return true;
+  actionWork(async()=>{await json('/api/devices/'+encodeURIComponent(id)+'/command',{text});desk.commandDraft='';const input=$('#terminal-input');if(input)input.value='';modalInfo('Команда поставлена в очередь. Ждём агента…');await loadCommands(id,true)});return true
+ }
+ if(a==='cancel-command'){
+  if(!confirm('Отменить команду, пока агент её не получил?'))return true;
+  actionWork(async()=>{await json('/api/commands/'+encodeURIComponent(id)+'/cancel',{});if(desk.commandDevice)await loadCommands(desk.commandDevice,true);modalInfo('Команда отменена')});return true
+ }
  if(a==='ai-settings'){aiSettings();return true}
  if(a==='ask-device'){newChat(id);go('assistant');return true}
  if(a==='issue-device'){checkoutData={device:id,borrower:'',manual_confirmed:false};go('checkout');$('#checkout-form input[name=borrower]')?.focus();return true}
@@ -187,7 +243,9 @@ function updateDesk(){
   if(live)live.replaceWith(content.content.querySelector('.panel-body'));
  }
  if(!$('#dialog').open)return;
- if(desk.detail!==null&&Date.now()-lastPointer>400&&!busy)inspect(desk.detail,true);
+ if(desk.detail!==null&&isAdmin()&&snap.devices.find(x=>x.id===desk.detail)?.kind==='real')loadCommands(desk.detail);
+ const typing=document.activeElement?.closest?.('#terminal-input');
+ if(desk.detail!==null&&Date.now()-lastPointer>400&&!busy&&!typing)inspect(desk.detail,true);
  if(desk.setup&&$('#pair-status')){
   const d=snap.devices.find(x=>x.id===desk.setup.id);
   const accepted=d?.fresh&&d.agent_version&&!d.pair_pending&&d.connected&&d.paired_at>=desk.setup.expires-600;

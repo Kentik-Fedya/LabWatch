@@ -67,6 +67,9 @@ func install(m *mgr.Mgr,root string)error{
  if err!=nil{return err}
  defer s.Close()
  defer func(){if !ok{s.Delete()}}()
+ // Restart after a crash through standard SCM recovery; UAC stays enabled.
+ if err=s.SetRecoveryActions([]mgr.RecoveryAction{{Type:mgr.ServiceRestart,Delay:5*time.Second},{Type:mgr.ServiceRestart,Delay:30*time.Second}},86400);err!=nil{return err}
+ if err=s.SetRecoveryActionsOnNonCrashFailures(true);err!=nil{return err}
  sid,_,_,err:=windows.LookupSID("","NT SERVICE\\"+name)
  if err!=nil{return err}
  access:=filepath.Join(root,"access")
@@ -96,7 +99,7 @@ func run()error{
  if service{return svc.Run(name,monitor{root})}
  if len(os.Args)==1{return interactive()}
  if len(os.Args)==2 && os.Args[1]=="check"{return verifyConnection()}
- if len(os.Args)!=2{return errors.New("Проверка сети: .\\LabWatch-0.8.3.exe check. От имени администратора: .\\LabWatch-0.8.3.exe install | status | apps | remove")}
+ if len(os.Args)!=2{return errors.New(fmt.Sprintf("Проверка сети: .\\LabWatch-%s.exe check. От имени администратора: .\\LabWatch-%s.exe install | status | apps | remove",version,version))}
  if !windows.GetCurrentProcessToken().IsElevated(){return errors.New("Откройте PowerShell от имени администратора Windows.")}
  m,err:=mgr.Connect();if err!=nil{return err};defer m.Disconnect()
  if os.Args[1]=="install"{return install(m,root)}

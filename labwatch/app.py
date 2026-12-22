@@ -65,6 +65,8 @@ class Telemetry(Body):
  agent_version:Annotated[str,Field(pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")]|None=None
  windows_version:Annotated[str,Field(min_length=1,max_length=100,pattern=r"^[^\x00-\x1f<>]{1,100}$")]|None=None
  uptime:Annotated[int,Field(ge=0,le=2000000000,strict=True)]|None=None
+ temperature:Annotated[float,Field(ge=0,le=120,allow_inf_nan=False)]|None=None
+ disk_health:Literal["healthy","warning","unhealthy","unknown"]|None=None
  network:Annotated[bool,Field(strict=True)]|None=None
  software:list[Annotated[str,Field(min_length=1,max_length=80)]]|None=Field(default=None,max_length=50)
  system_events:SystemEvents|None=None
@@ -81,6 +83,12 @@ class Telemetry(Body):
 class PowerNotice(Body):
  event_id:SampleID
  kind:Literal["suspending","resumed"]
+class CommandResult(Body):
+ id:Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
+ exit_code:Annotated[int,Field(ge=-2147483648,le=2147483647,strict=True)]
+ output:str=Field(default="",max_length=8000)
+ error:str=Field(default="",max_length=300)
+ truncated:bool=Field(default=False,strict=True)
 class Result(Body):
  job_id:Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]
  success:bool
@@ -136,7 +144,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  async def protection(request,call_next):
   # Separate network roles. The agent gateway serves no staff panel or secrets.
   path=request.url.path
-  if surface=="agent" and not (request.method=="POST" and (path=="/api/enroll" or re.fullmatch(r"/api/agent/[A-Z0-9][A-Z0-9_-]{0,31}/(telemetry|result|power|control|apps|apps-result)",path))):
+  if surface=="agent" and not (request.method=="POST" and (path=="/api/enroll" or re.fullmatch(r"/api/agent/[A-Z0-9][A-Z0-9_-]{0,31}/(telemetry|result|power|control|command-result|apps|apps-result)",path))):
    return JSONResponse({"detail":"Маршрут недоступен"},status_code=404)
   if surface=="staff" and (path.startswith("/api/agent/") or path=="/api/enroll"):
    return JSONResponse({"detail":"Используйте шлюз агентов"},status_code=404)
@@ -197,6 +205,9 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  @app.post("/api/agent/{id}/result")
  def result(id:DeviceID,b:Result,token:str=Depends(agent_token)):
   store.result(id,token,b.job_id,b.success,b.detail);return {"ok":True}
+ @app.post("/api/agent/{id}/command-result")
+ def command_result(id:DeviceID,b:CommandResult,token:str=Depends(agent_token)):
+  return store.command_result(id,token,b.id,b.exit_code,b.output,b.error,b.truncated)
  @app.post("/api/checkout")
  def checkout(b:Checkout,identity:Annotated[dict,Depends(staff)]):
   store.checkout(b.device_id,b.borrower,actor(identity),manual_confirmed=b.manual_confirmed);return {"ok":True}

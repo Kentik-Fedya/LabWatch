@@ -1,6 +1,8 @@
 package main
 import (
+ "context"
  "errors"
+ "os/exec"
  "path/filepath"
  "sort"
  "strconv"
@@ -24,6 +26,10 @@ var wininet=windows.NewLazySystemDLL("wininet.dll")
 var internetConnected=wininet.NewProc("InternetGetConnectedState")
 var versionOnce sync.Once
 var versionName string
+var healthMu sync.Mutex
+var healthChecked time.Time
+var healthDisk string
+var healthTemp *float64
 
 // Keep only printable identifier characters and bound the length accepted by API.
 func cleanText(s string,limit int)string{
@@ -98,6 +104,21 @@ func inventory()[]string{
  return result
 }
 
+// Best-effort SMART health and thermal zone temperature. Some drivers and
+// LocalService contexts do not expose WMI data; missing values are omitted.
+func healthInfo()(string,*float64){
+ healthMu.Lock();defer healthMu.Unlock()
+ if !healthChecked.IsZero()&&time.Since(healthChecked)<5*time.Minute{return healthDisk,healthTemp}
+ healthChecked=time.Now();healthDisk,healthTemp="",nil
+ shell,err:=powerShellPath();if err!=nil{return healthDisk,healthTemp}
+ ctx,cancel:=context.WithTimeout(context.Background(),6*time.Second);defer cancel()
+ script:="$ErrorActionPreference='SilentlyContinue'; $h=Get-PhysicalDisk | Select-Object -First 1 -ExpandProperty HealthStatus; if(-not $h){$h='unknown'}; $t=Get-CimInstance -Namespace root/WMI -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1 -ExpandProperty CurrentTemperature; Write-Output ('{0}|{1}' -f $h,$t)"
+ cmd:=exec.CommandContext(ctx,shell,"-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-Command",script)
+ out,err:=cmd.Output();if err!=nil||ctx.Err()!=nil{return healthDisk,healthTemp}
+ healthDisk,healthTemp=parseHealthOutput(string(out))
+ return healthDisk,healthTemp
+}
+
 // Only aggregate counts for fixed error categories. Never render event text,
 // user names, process names, device serials, command lines or file paths.
 func events(channel,filter string)*int{
@@ -155,6 +176,9 @@ func measure(dir string,repair bool)(map[string]any,error){
   if power.Flag&128==0 && power.Percent<=100{data["battery"]=power.Percent}
   if power.AC<=1{data["charging"]=power.AC==1}
  }
+ health,temp:=healthInfo()
+ if health!=""{data["disk_health"]=health}
+ if temp!=nil{data["temperature"]=*temp}
  return data,nil
 }
 

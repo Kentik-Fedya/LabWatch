@@ -1,4 +1,4 @@
-// LabWatch: bounded outbound HTTPS health reports, no remote command interpreter.
+// LabWatch: bounded outbound HTTPS health reports and audited owner commands.
 package main
 
 import (
@@ -15,7 +15,7 @@ import (
 )
 
 const server = "https://labwatch-production.up.railway.app"
-const version = "0.8.3"
+const version = "0.8.4"
 const trailer = "\nLABWATCH-PAIR-V1:"
 const validCache = "LabWatch healthy cache v1\n"
 
@@ -35,10 +35,12 @@ type Config struct {
  Repair bool `json:"remediation_enabled"`
 }
 type Job struct { ID string; Action string }
+type Command struct { ID string `json:"id"`; Text string `json:"text"` }
 type Reply struct {
  Paused bool
  Job *Job
  Diagnostic string `json:"diagnostic_id"`
+ Command *Command `json:"command,omitempty"`
 }
 
 func splitInstaller(raw []byte)([]byte,string,error){
