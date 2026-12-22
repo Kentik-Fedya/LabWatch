@@ -40,7 +40,7 @@ class Panel(unittest.TestCase):
    for h in [{},self.pupil]:
     self.assertIn(self.post("installer",{"code":code},h).status_code,(401,403))
    r=self.post("installer",{"code":code})
-   self.assertIn("LabWatch-0.8.5.exe",r.headers["content-disposition"])
+   self.assertIn("LabWatch-0.8.6.exe",r.headers["content-disposition"])
    self.assertEqual(r.content,b"MZsigned-test-body"+TRAILER+code.encode())
    self.assertNotIn(self.env["LABWATCH_ADMIN_KEY"].encode(),r.content)
    self.assertIn("no-store",r.headers["cache-control"])

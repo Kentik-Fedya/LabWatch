@@ -1,5 +1,6 @@
 """Staff API extensions. An agent can only redeem an expiring pairing code."""
-import re
+import re, secrets
+from . import accounts
 from typing import Annotated, Literal
 from . import portal,software,__version__
 from pathlib import Path
@@ -35,6 +36,7 @@ class Credentials(Body):
     key:SecretStr|None=Field(default=None,min_length=8,max_length=2048)
     operators:list[Annotated[str,Field(max_length=200)]]|None=Field(default=None,max_length=2)
 class Question(Body):
+    checked_at:float|None=Field(default=None,ge=0,allow_inf_nan=False)
     text:str=Field(min_length=1,max_length=3500)
     device_id:DeviceCode|None=None
     external:bool=Field(default=False,strict=True)
@@ -42,7 +44,14 @@ class Question(Body):
     thread_id:ThreadID|None=None
     remember:bool=Field(default=False,strict=True)
     history:list[Annotated[str,Field(min_length=1,max_length=3500)]]=Field(default_factory=list,max_length=6)
+class Login(Body):
+    username:StaffCode
+    password:SecretStr=Field(min_length=1,max_length=128)
+class Profile(Body):
+    display:str=Field(min_length=1,max_length=60)
 class Member(Body):
+    display:str|None=Field(default=None,max_length=60)
+    password:SecretStr|None=Field(default=None,min_length=10,max_length=128)
     username:StaffCode
     role:Literal["curator","student"]
 class Limit(Body):
@@ -182,8 +191,8 @@ def routes(app,store,staff,account,actor,settings,surface):
             if b.device_id and b.device_id!=target:
                 raise Fault(409,"В чате выбран другой ПК. Смените устройство перед запросом.")
             if command.group(1).lower() in ("проверь","проверить","/check"):
-                store.request_diagnostics(target,actor(user))
-                reply={"text":"Запрос передан. Жду свежий замер и проверку журнала Windows.","source":"Диагностика","ai":False,"check":target}
+                check=store.request_diagnostics(target,actor(user))
+                reply={"text":"Запрос передан. Жду свежий замер и проверку журнала Windows.","source":"Диагностика","ai":False,"check":target,"requested":check["expires"]-60}
             else:
                 reply=assistant_reply(settings.advisor,store.snapshot(),target,q,False,[],recent_commands=store.commands(target,limit=3))
                 reply["device"]=target
@@ -194,7 +203,15 @@ def routes(app,store,staff,account,actor,settings,surface):
                    "source":"План установки","ai":False,"plan":plan}
         else:
             recent_commands=store.commands(b.device_id,limit=3) if b.device_id else ()
-            reply=assistant_reply(settings.advisor,store.snapshot(),b.device_id,q,b.external,history,chosen,answers,actions,recent_commands)
+            snapshot=store.snapshot()
+            if b.checked_at is not None:
+                device=next((d for d in snapshot["devices"] if d["id"]==b.device_id),None)
+                if not device or not device["fresh"] or device["checking"] or device["checked_at"]!=b.checked_at or abs(snapshot["now"]-b.checked_at)>60:
+                    raise Fault(409,"Нужна новая проверка ПК")
+                # Only typed measurements for an automatic analysis. Exclude free text from the agent.
+                device["software"]=device["windows_version"]=None
+                history,answers,actions,recent_commands=[],[],[],[]
+            reply=assistant_reply(settings.advisor,snapshot,b.device_id,q,b.external,history,chosen,answers,actions,recent_commands)
         if b.remember or thread:
             reply["thread_id"]=portal.add_turn(store,settings,owner,thread,b.device_id,q,reply,credential=user["credential"])
         return reply
@@ -225,13 +242,37 @@ def routes(app,store,staff,account,actor,settings,surface):
     def preferences(b:Theme,user:Annotated[dict,Depends(account)]):
         return {"theme":portal.theme(store,user,b.theme)}
 
+    @app.post("/api/login")
+    def login(b:Login):
+        return accounts.login(store,b.username,b.password.get_secret_value())
+
+    @app.post("/api/logout")
+    def logout(request:Request,user:Annotated[dict,Depends(account)]):
+        from .store import digest
+        with store.tx() as c:
+            c.execute("DELETE FROM sessions WHERE hash=?",(digest(request.headers["authorization"][7:]),))
+        return {"ok":True}
+
+    @app.post("/api/profile")
+    def profile(b:Profile,user:Annotated[dict,Depends(staff)]):
+        display=accounts.name(b.display)
+        with store.tx() as c:
+            c.execute("INSERT INTO profiles(owner,display) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET display=excluded.display",(user["id"],display))
+        return {"display":display}
+
     @app.get("/api/accounts")
     def members(user:Annotated[dict,Depends(staff)]):
         return {"members":portal.accounts(store)}
 
     @app.post("/api/accounts")
     def add(b:Member,user:Annotated[dict,Depends(staff)]):
-        return portal.create_account(store,user,b.username,b.role)
+        profile=None
+        if b.password is not None or b.display is not None:
+            if not b.password or not b.password.get_secret_value().strip() or not b.display:
+                raise Fault(422,"Укажите имя и пароль")
+            salt=secrets.token_bytes(16)
+            profile=(accounts.name(b.display),salt,accounts.password_hash(b.password.get_secret_value(),salt))
+        return portal.create_account(store,user,b.username,b.role,profile)
 
     @app.post("/api/accounts/{id}/revoke")
     def revoke(id:StaffCode,user:Annotated[dict,Depends(staff)]):

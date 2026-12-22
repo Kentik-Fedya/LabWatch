@@ -74,6 +74,17 @@ def main():
                     print("LabWatch fleet: removed=%d skipped=%d active=%d"%result,flush=True)
             except ValueError:
                 print("LabWatch fleet: invalid cutoff, no devices removed",flush=True)
+        students=os.environ.get("LABWATCH_RETIRE_STUDENTS_UTC","")
+        if students:
+            from datetime import datetime,timezone
+            from labwatch.accounts import retire_students
+            try:
+                instant=datetime.strptime(students,"%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                result=retire_students(app.state.store,instant.timestamp())
+                if result is not None:
+                    print("LabWatch students: removed=%d skipped=%d active=%d curators=%d"%result,flush=True)
+            except ValueError:
+                print("LabWatch students: invalid cutoff",flush=True)
         if os.environ.get("LABWATCH_AI_PROBE"):
             import threading
             threading.Thread(target=app.state.models.startup_check,

@@ -1,0 +1,59 @@
+import unittest,secrets,tempfile,time
+from fastapi.testclient import TestClient
+from railway_entry import build
+from labwatch.accounts import retire_students
+from labwatch.panel import ORIGIN
+
+def auth(key):
+    return {"Authorization":"Bearer "+key}
+
+class Accounts(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        admin=secrets.token_urlsafe(36)
+        self.root=auth(admin)
+        self.app=build({"LABWATCH_ADMIN_KEY":admin,"LABWATCH_DATA_DIR":tmp.name})
+        self.db=self.app.state.store
+        self.client=TestClient(self.app,base_url=ORIGIN)
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__,None,None,None)
+    def post(self,path,data,headers=None):
+        return self.client.post("/api/"+path,json=data,headers=headers if headers is not None else self.root)
+    def create(self,uid,role):
+        body=dict(username=uid,password=secrets.token_urlsafe(20))
+        r=self.post("accounts",dict(**body,role=role,display="Тест"))
+        self.assertEqual(r.json(),dict(id=uid,role=role))
+        return body,auth(self.post("login",body,{}).json()["session"])
+    def test_ten_curators(self):
+        for i in range(10):
+            creds,headers=self.create("mentor"+str(i),"curator")
+            self.assertEqual(self.post("profile",{"display":"Имя"},headers).status_code,200)
+            self.assertEqual(self.client.get("/api/state",headers=headers).json()["staff"]["display"],"Имя")
+            self.assertEqual(self.post("assistant",{"text":"Что доступно?","remember":True},headers).status_code,200)
+        self.post("logout",{},headers)
+        self.assertEqual(self.client.get("/api/state",headers=headers).status_code,401)
+    def test_retirement(self):
+        a,h=self.create("child","student")
+        self.assertEqual(self.post("profile",{"display":"test"},h).status_code,403)
+        cutoff=time.time()
+        _,fresh=self.create("newer","student")
+        self.assertEqual(retire_students(self.db,cutoff),(1,1,1,1))
+        self.assertIsNone(retire_students(self.db,cutoff))
+        self.assertEqual(self.post("login",a,{}).status_code,401)
+        self.assertEqual(self.client.get("/api/state",headers=h).status_code,401)
+        self.assertEqual(self.client.get("/api/state",headers=fresh).status_code,200)
+    def test_limits_and_revocation(self):
+        a,h=self.create("qa","student")
+        self.post("accounts/qa/revoke",{})
+        self.assertEqual(self.client.get("/api/state",headers=h).status_code,401)
+        for i in range(6):
+            self.assertEqual(self.post("login",a,{}).status_code,401)
+        self.assertEqual(self.post("login",a,{}).status_code,429)
+    def test_stickers(self):
+        for uid in ("WIN01","WIN02"):
+            self.assertEqual(self.post("devices",dict(id=uid,label=uid,room="test")).status_code,200)
+        self.assertEqual(self.db.db.execute("SELECT COUNT(DISTINCT code) FROM stickers").fetchone()[0],2)
+        self.assertEqual(self.post("assistant",dict(device_id="WIN01",checked_at=time.time(),text="Анализ")).status_code,409)
+        self.assertEqual(self.client.get("/api/state").status_code,401)
+        self.assertEqual(self.client.get("/docs").status_code,404)

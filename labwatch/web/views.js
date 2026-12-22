@@ -1,6 +1,7 @@
 'use strict';
 const uiIcons={
- brand:'<rect x="1.5" y="3" width="21" height="15" rx="2"/><path d="M9 22h6M12 18v4M4 10h4l2-4 3.8 9 2.2-5h4"/>',
+ nodes:'<rect x="8" y="2" width="8" height="6" rx="2"/><path d="M12 8v5M5 16v-3h14v3"/><rect x="2" y="16" width="6" height="6" rx="2"/><rect x="16" y="16" width="6" height="6" rx="2"/>',
+ brand:'<path stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" d="M3 5v13h5l4-10 4 10h2l3-10"/><circle cx="20" cy="3" r="1.5" fill="currentColor" stroke="none"/>',
  overview:'<path d="M3 10 12 2l9 8v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1z"/>',
  devices:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M3 17h18l2 2a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1z"/>',
  checkout:'<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>',
@@ -10,7 +11,7 @@ const uiIcons={
  assistant:'<path d="M10 2c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 15l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>',
  settings:'<circle cx="7" cy="7" r="3"/><path d="M2 7h2m6 0h12M2 17h12m6 0h2"/><circle cx="17" cy="17" r="3"/>',
  software:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
- send:'<path d="M12 20V4m-7 7 7-7 7 7"/>',copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H4a1 1 0 0 0-1 1v12h2"/>',
+ send:'<path d="M3 12h18M12 3v18"/>',copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H4a1 1 0 0 0-1 1v12h2"/>',
  trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6"/>',
  history:'<path d="M3 4v5h5M4 8a9 9 0 1 1-1 7M12 7v5l3 2"/>',
  assistantNew:'<path d="M5 18l-2 3 6-1h8a4 4 0 0 0 4-4V7a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v7q0 3 2 4zM7 10h10M7 14h6"/>',
@@ -48,9 +49,10 @@ function devices(){
  '<label>Название<input name="label" maxlength="60" placeholder="Необязательно" value="'+e(registerData.label)+'"></label>'+
  '<label>Кабинет или кампус<input name="room" required maxlength="80" value="'+e(registerData.room)+'"></label>'+
  btn('submit-form',snap.installer?'Подготовить файл':'Создать токен','','primary')+'</form>';
- const option=snap.installer?'<label class="check-line"><input form="register-form" type="checkbox" name="allow_repair" '+(registerData.allow_repair?'checked':'')+'>Разрешить восстановление кеша LabWatch только после подтверждения сотрудником</label>':'';
+ const option=snap.installer?'<label class="check-line"><input form="register-form" type="checkbox" name="allow_repair" '+(registerData.allow_repair?'checked':'')+'>Восстановление кеша</label>'+repairInfo()+'':'';
  return (isAdmin()?panel('Подключить ноутбук','<div class="panel-body">'+form+option+'</div>'):'')+panel('Все устройства',tableDevices(ds,true),'<input aria-label="Поиск по устройствам" id="device-filter" placeholder="ID, название или кабинет" value="'+e(filter)+'">')
 }
+function repairInfo(){return '<details class="repair-info"><summary aria-label="Подробнее о восстановлении">Подробнее</summary>Только служебный кеш LabWatch. Каждый ремонт подтверждает куратор. Файлы ученика не меняются.</details>'}
 function agents(){
  if(!isAdmin())return '';
  const list=snap.devices.filter(d=>d.kind==='real');
@@ -59,13 +61,13 @@ function agents(){
  const query=desk.agentQuery.trim().toLowerCase();
  const tests=groups.find(g=>g[0]===desk.agentGroup)[2];
  const ds=list.filter(d=>tests(d)&&[d.id,d.label,d.room].join(' ').toLowerCase().includes(query));
- const choices=groups.map(([key,label,match])=>'<button type="button" class="chip" data-action="agent-filter" data-id="'+key+'" aria-pressed="'+(desk.agentGroup===key)+'">'+label+' · '+list.filter(match).length+'</button>').join('');
+ const choices=groups.map(([key,label,match])=>'<button type="button" class="chip" data-action="agent-filter" data-id="'+key+'" aria-pressed="'+(desk.agentGroup===key)+'">'+label+' <span>'+list.filter(match).length+'</span></button>').join('');
  const rows=ds.map(d=>{
   const version=d.agent_version?'v'+e(d.agent_version):d.fresh?'Прежняя версия':d.connected?'Ожидает замер':d.pair_pending?'Ожидает установки':'Нет привязки';
   const info=d.checking?'Ждём ответ агента…':d.check_timeout?'Нет ответа на запрос':d.paused?(d.control_at?'Пауза подтверждена':'Ожидаем подтверждение'):d.checked_at?'Проверен · '+dt(d.checked_at):d.last_seen?'Замер · '+dt(d.last_seen):'';
   const problem=active().find(i=>i.device_id===d.id);
-  return '<article class="agent-row"><div><strong>'+e(d.id)+'</strong> · '+e(d.room)+'<p class="muted small">'+(d.id!==d.label?e(d.label)+' · ':'')+version+'</p></div>'+
-   '<div>'+deviceBadge(d)+'<p class="small muted">'+e(info)+'</p>'+(problem?btn('incident',e(problem.title),problem.id,'link-button'):'')+'</div>'+
+  return '<article class="agent-row"><div><strong>'+e(d.id)+'</strong> '+deviceBadge(d)+' · '+e(d.room)+'<p class="muted small">'+(d.id!==d.label?e(d.label)+' · ':'')+version+'</p></div>'+
+   '<div><p class="small muted">'+e(info)+'</p>'+(problem?btn('incident',e(problem.title),problem.id,'link-button'):'')+'</div>'+
    '<div class="actions">'+(d.agent_version&&d.fresh&&!d.checking?btn('diagnose','Проверить сейчас',d.id,'flat btn-sm'):'')+
    (d.agent_version?btn(d.paused?'resume':'pause',d.paused?'Возобновить':'Пауза',d.id,'flat btn-sm'):'')+
    btn('device','Управление',d.id,'secondary btn-sm')+
@@ -74,5 +76,5 @@ function agents(){
  const search='<input id="agent-filter" aria-label="Поиск агентов" value="'+e(desk.agentQuery)+'" placeholder="ID, название или кабинет">';
  return panel('Агенты Windows','<div class="panel-body"><div class="chips">'+choices+'</div>'+
  (rows||'<p class="empty">'+(list.length?'По запросу ничего не найдено.':'Добавьте ноутбук. Установщик появится после ввода ID и кабинета.')+'</p>')+
- '<p class="note">Агент 0.8 проверяет запросы каждые 5 секунд. Обычные замеры поступают раз в 10 секунд, пока ПК включён и в сети. Во сне новые замеры могут не поступать. Настройки подключения и отзыв доступа находятся в разделе «Управление».</p></div>',search)
+ '</div>',search)
 }

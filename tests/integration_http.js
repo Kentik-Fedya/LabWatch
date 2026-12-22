@@ -11,11 +11,11 @@ const request=async(path,key,body)=>{
 const load=async(key)=>{
  const nodes=new Map(),events={};
  const el=sel=>{
-  if(!nodes.has(sel))nodes.set(sel,{classList:{add(){},remove(){},toggle(){}},style:{},value:'',open:false,innerHTML:'',textContent:'',focus(){},closest(){return null},showModal(){this.open=true},close(){this.open=false},addEventListener(){}});
+  if(!nodes.has(sel))nodes.set(sel,{classList:{add(){},remove(){},toggle(){}},append(){},replaceChildren(){},dataset:{},style:{},value:'',open:false,innerHTML:'',textContent:'',focus(){},closest(){return null},showModal(){this.open=true},close(){this.open=false},addEventListener(){}});
   return nodes.get(sel)
  };
  const ctx=vm.createContext({window:{scrollTo(){},addEventListener(){}},navigator:{},AbortController,URL,location:{origin},
-  document:{querySelector:el,querySelectorAll:()=>[],addEventListener(k,f){(events[k]??=[]).push(f)}},
+  document:{createElement:el,querySelector:el,querySelectorAll:()=>[],addEventListener(k,f){(events[k]??=[]).push(f)}},
   setInterval(){},setTimeout,clearTimeout,sessionStorage:{removeItem(){}},confirm:()=>true,
   fetch:(p,opts)=>{assert.match(p,/^\/api\//);return fetch(origin+p,opts)},testKey:key});
  const run=s=>vm.runInContext(s,ctx);

@@ -355,6 +355,7 @@ class Store:
     created=excluded.created,token_hash=excluded.token_hash WHERE devices.retired_at IS NOT NULL AND devices.kind='real'""",
     (id,label,room,token_hash,self.clock())).rowcount:
    raise Fault(409,"Этот ID уже зарегистрирован. Откройте устройство и выберите «Подключить заново».")
+  c.execute("INSERT INTO stickers VALUES (?,?)",(id,secrets.token_urlsafe(18)))
  def begin_pair(self,id,actor,allow_repair=False,*,new=None):
   code="LW-"+secrets.token_urlsafe(24)
   expires=self.clock()+600

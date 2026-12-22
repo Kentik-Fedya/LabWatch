@@ -18,7 +18,7 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.5')+'.exe';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.6')+'.exe';
  const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
@@ -27,7 +27,7 @@ function deviceSetup(d){
  showDialog(dlgTop('Подключение '+d.id)+
   '<p>Windows 10/11 · x64. Скачайте файл только на нужный ноутбук. Привязка сработает на первом ПК, который активирует код до <strong>'+e(new Date(d.expires*1000).toLocaleTimeString('ru-RU'))+'</strong>.</p>'+
   '<p class="note">Служба LabWatch автоматически запустится вместе с Windows. Она передаёт технические показатели и число системных ошибок. Содержимое файлов, экран и ввод с клавиатуры не собираются.</p>'+
-  '<div class="actions">'+btn('installer',ico('download')+' Скачать '+filename,'','primary')+btn('pair-new','Новый код',d.id,'flat')+'</div>'+help+
+  '<div class="actions">'+btn('installer',ico('download')+' Скачать '+filename,'','primary')+btn('qr','QR-метка',d.id,'flat')+btn('pair-new','Новый код',d.id,'flat')+'</div>'+help+
   '<details><summary>Если сервер недоступен</summary><p>Проверьте связь в PowerShell из папки с файлом. Проверка не расходует код и не устанавливает службу.</p>'+
   '<div class="code-row"><pre class="secret" id="check-command">.\\'+filename+' check</pre>'+btn('copy','Копировать','check-command','flat')+'</div>'+
   '<p>Если браузер добавил номер копии, укажите её точное имя. При повторном тайм-ауте сообщите IT номер WinHTTP. Новая загрузка с тем же кодом не продлевает срок.</p></details>'+
@@ -50,7 +50,7 @@ function deviceSetup(d){
  };
 }
 function pairOptions(){
- return '<label class="check-line"><input type="checkbox" name="allow_repair">Разрешить восстановление только кеша LabWatch после подтверждения сотрудником</label>'
+ return '<label class="check-line"><input type="checkbox" name="allow_repair">Восстановление кеша</label>'+repairInfo()+''
 }
 function editDevice(id){
  const d=snap.devices.find(x=>x.id===id);if(!d)return;
@@ -79,7 +79,7 @@ function commandHistory(id){
  if(!list.length)return '<p class="small muted">Команд на этом ПК ещё не было.</p>';
  return list.map(c=>{
   const cls=c.status==='done'?'ready':c.status==='failed'||c.status==='expired'?'attention':c.status==='cancelled'?'paused':c.status==='running'?'waking':'unknown';
-  return '<div class="terminal-entry"><div class="terminal-head"><span class="badge '+cls+'">'+e(cmdStates[c.status]||c.status)+'</span><span class="small muted">'+dt(c.created)+(c.finished?' → '+dt(c.finished):'')+(c.exit_code!=null?' · код '+e(c.exit_code):'')+'</span>'+(c.status==='queued'?btn('cancel-command','Отменить',c.id,'flat'):'')+'</div>'+
+  return '<div class="terminal-entry"><div class="terminal-head"><span class="badge '+cls+'">'+e(cmdStates[c.status]||c.status)+'</span><span class="small muted">'+dt(c.created)+(c.finished?' · '+dt(c.finished):'')+(c.exit_code!=null?' · код '+e(c.exit_code):'')+'</span>'+(c.status==='queued'?btn('cancel-command','Отменить',c.id,'flat'):'')+'</div>'+
    '<pre class="terminal-cmd">'+e(c.command)+'</pre>'+
    (c.output?'<pre class="terminal-out">'+e(c.output)+'</pre>':'')+
    (c.error?'<p class="form-error">'+e(c.error)+'</p>':'')+
@@ -215,15 +215,13 @@ function deskSubmit(f,formID){
   if(formID==='pair-form'){
    const r=await json('/api/devices/'+encodeURIComponent(f.dataset.id)+'/pair',{allow_repair:data.has('allow_repair')});deviceSetup(r)
   }
-  if(formID==='budget-form'){
-   const cap=Number(value('cap'));
-   if(snap.ai_limit>0&&(cap===0||cap>snap.ai_limit)&&!confirm('Изменить общий лимит для всех кураторов? Провайдер может списать средства.'))return;
-   await json('/api/ai/budget',{cap});notify('Лимит ИИ сохранён');return
+  if(formID==='profile-form'){
+   await json('/api/profile',{display:value('display')});notify('Имя сохранено');return
   }
   if(formID==='member-form'){
    if(value('role')==='curator'&&!confirm('Выдать полный доступ к управлению всей техникой и настройкам?'))return;
-   const r=await json('/api/accounts',{username:value('username'),role:value('role')});
-   showKey(r);await loadPane('settings')
+   await json('/api/accounts',{username:value('username'),role:value('role'),password:data.get('password'),display:value('display')});
+   f.reset();notify('Аккаунт создан');await loadPane('settings')
   }
   if(formID==='model-form'){
    const body={provider:value('provider'),model:value('model'),operators:[]};
@@ -256,4 +254,3 @@ function updateDesk(){
   $('#pair-status').textContent=accepted?'Первый замер получен · '+dt(d.last_seen):pending?'До истечения кода · '+Math.floor(remain/60)+':'+String(remain%60).padStart(2,'0'):used?'Привязка выполнена. Ожидаем первый замер…':'Код больше не действует. Нажмите «Новый код» и скачайте свежий файл.'
  }
 }
-

@@ -157,6 +157,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
      return JSONResponse({"detail":"Слишком большой запрос"},status_code=413)
    except ValueError:return JSONResponse({"detail":"Неверный размер запроса"},status_code=400)
   response=await call_next(request)
+  response.headers["Permissions-Policy"]="camera=(self), microphone=(), geolocation=()"
   response.headers["Cache-Control"]="no-store"
   if surface=="cloud":response.headers["Strict-Transport-Security"]="max-age=31536000"
   response.headers["X-Content-Type-Options"]="nosniff"
@@ -170,12 +171,17 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  def account(authorization:Annotated[str|None,Header()]=None):
   token=bearer(authorization)
   if surface=="combined" and admin_token and hmac.compare_digest(token,admin_token):return {"id":"bootstrap","role":"curator"}
-  identity=portal.identity(store,token)
+  with store.lock:
+   session=store.db.execute("SELECT id,role FROM sessions s JOIN people p ON p.id=s.owner AND p.token_hash=s.binding WHERE s.hash=? AND expires>?",(digest(token),store.clock())).fetchone()
+  identity=dict(session) if session else portal.identity(store,token)
   if not identity:raise HTTPException(401,"Нужен действующий ключ доступа")
   return identity
  def staff(identity:Annotated[dict,Depends(account)],authorization:Annotated[str|None,Header()]=None):
   if identity["role"]!="curator":raise HTTPException(403,"Этот раздел доступен куратору")
-  return identity|{"credential":digest(bearer(authorization))}
+  h=digest(bearer(authorization))
+  with store.lock:
+   row=store.db.execute("SELECT binding FROM sessions WHERE hash=? AND owner=?",(h,identity["id"])).fetchone()
+  return identity|{"credential":row[0] if row else h}
  def actor(identity):return identity["role"]+":"+identity["id"]
  def agent_token(authorization:Annotated[str|None,Header()]=None):return bearer(authorization)
  routes(app,store,staff,account,actor,settings,surface)
@@ -188,6 +194,9 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  @app.get("/api/state")
  def state(request:Request,identity:Annotated[dict,Depends(account)]):
   common={"version":__version__,"staff":identity,"theme":portal.theme(store,identity)}
+  with store.lock:
+   profile=store.db.execute("SELECT display FROM profiles WHERE owner=?",(identity["id"],)).fetchone()
+  if profile:common["staff"]=identity|{"display":profile[0]}
   if identity["role"]=="student":
    return common|{"loans":portal.student_view(store,identity)}
   return store.snapshot()|common|{"reports":lending.reports(store),"demo":demo,"installer":installer_available(request,surface)}|settings.public

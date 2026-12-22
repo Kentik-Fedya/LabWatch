@@ -16,7 +16,7 @@ func (m monitor) Execute(_ []string,in <-chan svc.ChangeRequest, out chan<- svc.
  ctx,cancel:=context.WithCancel(context.Background());defer cancel()
  notices:=make(chan change,4);done:=make(chan error,1)
  go func(){
-  ticker:=time.NewTicker(5*time.Second);defer ticker.Stop()
+  ticker:=time.NewTicker(3*time.Second);defer ticker.Stop()
   done<-c.loop(ctx,filepath.Join(m.root,"cache"),notices,ticker.C,c.post,measure,summary)
  }()
  current:=svc.Status{State:svc.Running,Accepts:svc.AcceptStop|svc.AcceptShutdown|svc.AcceptPowerEvent}

@@ -38,28 +38,40 @@ async function scanCamera(){
  showDialog(dlgTop('Сканирование QR')+'<video id="take-camera" autoplay muted playsinline></video><p id="camera-tip">Наведите камеру на наклейку ноутбука.</p>');
  const video=$('#take-camera');
  try{
-  const reader=new BarcodeDetector({formats:['qr_code']});
+  let reader;
+  try{if((await BarcodeDetector.getSupportedFormats()).includes('qr_code'))reader=new BarcodeDetector({formats:['qr_code']})}catch{}
+  if(!reader&&!window.jsQR)await new Promise((ok,fail)=>{
+   const s=document.createElement('script');s.src='/static/jsQR.js';s.onload=ok;s.onerror=fail;document.head.append(s)
+  });
+  if(serial!==cameraSession||!video.isConnected)return;
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
   if(serial!==cameraSession||!video.isConnected){stream.getTracks().forEach(t=>t.stop());return}
   video.srcObject=stream;await video.play();
   while(serial===cameraSession&&video.isConnected){
-   const [hit]=await reader.detect(video);
+   let hit;
+   if(reader)[hit]=await reader.detect(video);
+   else if(video.videoWidth&&video.videoHeight){
+    const scale=Math.min(1,800/Math.max(video.videoWidth,video.videoHeight));
+    const w=canvas.width=Math.round(video.videoWidth*scale),h=canvas.height=Math.round(video.videoHeight*scale);
+    ctx.drawImage(video,0,0,w,h);
+    const qr=window.jsQR(ctx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});
+    if(qr)hit={rawValue:qr.data}
+   }
    if(serial!==cameraSession)return;
    if(hit){stopCamera();hideDialog();await readSticker(hit.rawValue);return}
    await new Promise(resolve=>setTimeout(resolve,200))
   }
  }catch{
-  if(serial===cameraSession){stopCamera();if($('#camera-tip'))$('#camera-tip').textContent='Камера недоступна. Откройте QR обычной камерой телефона или вставьте ссылку.'}
+  if(serial===cameraSession){stopCamera();if($('#camera-tip'))$('#camera-tip').textContent='Камера недоступна. Разрешите доступ к камере в настройках браузера.'}
  }finally{video.srcObject?.getTracks().forEach(t=>t.stop())}
 }
 function student(){
  const loans=snap.loans;
- const canScan='BarcodeDetector' in window&&navigator.mediaDevices?.getUserMedia;
+ const canScan=window.navigator?.mediaDevices?.getUserMedia;
  const take=scanned?
   '<h2>'+e(scanned.device_id)+'</h2><p>Сверьте номер на корпусе.</p><div class="actions">'+btn('take','Взять ноутбук',scanned.code,'primary')+btn('forget','Отмена')+'</div>':
-  '<h2>Взять ноутбук</h2><p>Откройте QR на ноутбуке камерой телефона.</p>'+
-  (canScan?btn('scan','Сканировать QR','','primary'):'')+
-  '<details><summary>Вставить ссылку с QR</summary><form id="link-form" class="stack"><input required type="url" aria-label="Ссылка с QR" placeholder="https://…" maxlength="512"><button class="secondary">Проверить</button></form></details>';
+  '<h2>Взять ноутбук</h2>'+(canScan?btn('scan','Сканировать QR','','primary'):'<p>Откройте QR камерой телефона.</p>');
  return '<div class="learner">'+(loans.length?loans.map(l=>
   '<section class="panel panel-body"><div class="actions">'+badge('issued')+'<span>Получен '+dt(l.opened)+'</span></div><h2>'+e(l.device_id)+'</h2><p>Положите ноутбук на место и нажмите «Сдать».</p><div class="actions">'+
   btn('give-back','Сдать',l.id,'primary')+btn('problem','Сообщить о проблеме',l.id)+'</div></section>').join(''):
@@ -73,7 +85,7 @@ function pupilReports(){
 }
 document.addEventListener('submit',ev=>{
  const f=ev.target;
- if(f.id==='link-form'){ev.preventDefault();readSticker(f.querySelector('input').value)}
+
  if(f.id==='problem-form'){
   ev.preventDefault();
   const text=f.querySelector('textarea').value.trim();

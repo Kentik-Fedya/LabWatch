@@ -55,13 +55,13 @@ def main():
                     assert p.url.rstrip("/")==origin
                     expect(p.locator("#shell")).to_be_visible()
                     if native:
-                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.5.exe install")
-                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.5.exe check")
+                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.6.exe install")
+                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.6.exe check")
                         expect(p.locator("#pair-status")).to_contain_text("До истечения кода",timeout=6000)
                         with p.expect_download() as downloaded:
                             p.locator("dialog [data-action=installer]").click()
                         attachment=downloaded.value
-                        assert attachment.suggested_filename=="LabWatch-0.8.5.exe"
+                        assert attachment.suggested_filename=="LabWatch-0.8.6.exe"
                         blob=attachment.path().read_bytes()
                         attachment.delete()
                         binary=(ROOT/"LabWatch.exe").read_bytes()
@@ -88,19 +88,31 @@ def main():
                 agent=register("qa-01")
                 print("PASS login rejection + authorized login + lowercase device ID and registration",flush=True)
                 def sample(**kwargs):
-                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.5","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
+                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.6","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
                 request("/api/agent/QA-01/telemetry",agent,sample())
                 import sqlite3
                 expect(p.locator("#nav [data-page=checkout]")).to_have_count(0)
                 learner=request("/api/accounts",admin,{"role":"student","username":"SCAN01"})["key"]
                 with urllib.request.urlopen(urllib.request.Request(origin+"/api/label/QA-01",headers={"Authorization":"Bearer "+admin})) as svg:
-                    assert b"<svg" in svg.read()
+                    graphic=svg.read()
+                    assert b"<svg" in graphic
                 db=sqlite3.connect(Path(tmp)/"pilot.sqlite3")
                 sticker=db.execute("select code from stickers where device_id='QA-01'").fetchone()[0]
                 db.close()
                 mobile=browser.new_page(viewport={"width":360,"height":780})
                 mobile.on("pageerror",lambda e: errors.append(str(e)))
                 mobile.goto(origin+"/#take="+sticker)
+                if native:
+                    mobile.add_script_tag(url=origin+"/static/jsQR.js")
+                    import base64
+                    assert mobile.evaluate("""async src=>{
+                        const img=new Image();img.src=src;await img.decode();
+                        const canvas=document.createElement('canvas');canvas.width=canvas.height=480;
+                        const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,480,480);
+                        ctx.drawImage(img,0,0,480,480);
+                        return jsQR(ctx.getImageData(0,0,480,480).data,480,480)?.data
+                    }""","data:image/svg+xml;base64,"+base64.b64encode(graphic).decode())==origin+"/#take="+sticker
+                    print("PASS jsQR local decode",flush=True)
                 mobile.locator("#key").fill(learner)
                 mobile.locator("#login-form button").click()
                 mobile.locator('[data-action="take"]').click()
@@ -235,7 +247,7 @@ def main():
                 p.evaluate("() => refresh(true)")
                 p.locator("[data-action=new-chat]").click()
                 expect(p.locator("#reasoning-mode")).to_have_count(0)
-                expect(p.locator("#privacy-tip")).to_contain_text("1 запрос")
+                expect(p.locator("#privacy-tip")).to_contain_text("Не вводите персональные данные.")
                 p.locator("#ask-text").fill("Вопрос основной модели")
                 p.locator("#ask-text").press("Enter")
                 expect(p.locator(".bot-text")).to_contain_text("Совместный ответ")
@@ -249,21 +261,30 @@ def main():
                 print("PASS one main reply, two expandable opinions and request count with simulated API",flush=True)
                 expect(p.locator("#nav [data-page=team]")).to_have_count(0)
                 navigate("Настройки")
-                p.locator("#budget-form input").fill("25")
-                p.locator("#budget-form button").click()
+                expect(p.locator("#budget-form")).to_have_count(0)
+                p.locator("#profile-form input").fill("Тест")
+                p.locator("#profile-form button").click()
+                expect(p.locator("#subtitle")).to_contain_text("Тест")
                 idle()
-                assert request("/api/state",admin)["ai_limit"]==25
-                print("PASS change of shared API limit",flush=True)
+                p.locator("#orb").click()
+                p.locator("#mini-text").fill("Сколько устройств?")
+                p.locator("#mini-text").press("Enter")
+                expect(p.locator("#mini-log")).to_contain_text("Готовы")
+                p.locator("#hide-mini").click()
+                print("PASS mini chat",flush=True)
                 for color in ("green","blue","pink"):
                     p.locator("[data-action=theme][data-id="+color+"]").click()
                     expect(p.locator("html")).to_have_attribute("data-theme",color)
                     idle()
                 def create_user(role,name):
                     p.locator("#member-form select").select_option(role)
-                    p.locator("#member-form input").fill(name)
+                    p.locator("#member-form [name=username]").fill(name)
+                    p.locator("#member-form [name=display]").fill("Имя")
+                    key=secrets.token_urlsafe(16)
+                    p.locator("#member-form [name=password]").fill(key)
                     p.locator("#member-form button").click()
-                    key=p.locator("#staff-key").inner_text()
-                    idle();close()
+                    expect(p.locator("#members")).to_contain_text(name)
+                    idle()
                     return key
                 key=create_user("curator","QA-CURATOR")
                 pupil=create_user("student","QA-STUDENT")
@@ -289,6 +310,7 @@ def main():
                 except urllib.error.HTTPError as ex:assert ex.code==401
                 else:raise AssertionError("Detached agent still reporting")
                 p.locator("#logout").click()
+                p.locator("#username").fill("QA-CURATOR")
                 p.locator("#key").fill(key);p.locator("#login-form button").click()
                 expect(p.locator("#shell")).to_be_visible()
                 expect(p.locator("#nav [data-page=agents]")).to_have_count(1)
@@ -302,9 +324,12 @@ def main():
                 idle()
                 print("PASS revoked device archived by curator",flush=True)
                 p.locator("#logout").click()
+                p.locator("#username").fill("QA-STUDENT")
                 p.locator("#key").fill(pupil);p.locator("#login-form button").click()
                 expect(p.locator("#page-title")).to_have_text("Мой ноутбук")
                 expect(p.locator("#nav button")).to_have_count(2)
+                expect(p.locator("#orb")).not_to_be_visible()
+                expect(p.locator("#link-form")).to_have_count(0)
                 expect(p.locator("#nav [data-page=agents]")).to_have_count(0)
                 expect(p.locator("#view")).not_to_contain_text("QA-01")
                 navigate("Настройки")

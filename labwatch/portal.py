@@ -6,6 +6,11 @@ from .store import Fault, digest
 def init(c):
     c.executescript("""
       CREATE TABLE IF NOT EXISTS pupils(id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, active INTEGER DEFAULT 1);
+      CREATE TABLE IF NOT EXISTS profiles(owner TEXT PRIMARY KEY,display TEXT,salt BLOB,verifier BLOB,binding TEXT);
+      CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,owner TEXT,binding TEXT,expires REAL);
+      CREATE TABLE IF NOT EXISTS login_attempt(login TEXT,at REAL);
+      CREATE VIEW IF NOT EXISTS people AS SELECT id,'curator' AS role,token_hash FROM staff WHERE active=1
+        UNION ALL SELECT id,'student',token_hash FROM pupils WHERE active=1;
       CREATE TABLE IF NOT EXISTS preferences(owner TEXT PRIMARY KEY, theme TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS conversations(
         id TEXT PRIMARY KEY, owner TEXT NOT NULL, updated REAL NOT NULL, contents BLOB NOT NULL
@@ -31,11 +36,12 @@ def identity(store, token):
 def accounts(store):
     with store.lock:
         return [dict(r) for r in store.db.execute("""
-          SELECT id,'curator' AS role,active FROM staff
-          UNION ALL SELECT id,'student' AS role,active FROM pupils ORDER BY role,id""")]
+          SELECT a.*,p.display FROM (SELECT id,'curator' AS role,active FROM staff
+          UNION ALL SELECT id,'student' AS role,active FROM pupils WHERE active=1) a
+          LEFT JOIN profiles p ON p.owner=a.id ORDER BY role,id""")]
 
 RESERVED={"bootstrap","railway-admin","system","agent","server-admin"}
-def create_account(store, user, name, role):
+def create_account(store, user, name, role, profile=None):
     if name.lower() in RESERVED or name.lower()==user["id"].lower():
         raise Fault(422,"Этот ID зарезервирован")
     key=secrets.token_urlsafe(36)
@@ -48,8 +54,10 @@ def create_account(store, user, name, role):
             c.execute("INSERT INTO staff VALUES (?,'curator',?,1)",(name,digest(key)))
         else:
             raise Fault(422,"Неизвестная роль")
+        if profile:
+            c.execute("INSERT INTO profiles VALUES (?,?,?,?,?)",(name,*profile,digest(key)))
         store._log(c,"curator:"+user["id"],"staff_issued",None,name+" / "+role)
-    return {"id":name,"role":role,"key":key}
+    return {"id":name,"role":role} if profile else {"id":name,"role":role,"key":key}
 
 def change_account(store,user,name,rotate):
     if name.lower() in RESERVED or name.lower()==user["id"].lower():

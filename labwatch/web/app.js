@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={...uiIcons,sim:'<path d="M9 3h6m-5 0v7L4 20h16l-6-10V3M7 15h10"/>'};
 const ico=name=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(icons[name]||icons.incidents)+'</svg>';
-const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','brand'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistantNew'],['software','Установки','software'],['settings','Настройки','settings'],['sim','Тестовый стенд','sim']];
+const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','nodes'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistantNew'],['software','Установки','software'],['settings','Настройки','settings'],['sim','Тестовый стенд','sim']];
 const states={paused:'Пауза',ready:'Готов',issued:'Выдан',offline:'Нет связи',sleep_expected:'Сон ожидается',waking:'Пробуждается',attention:'Требует внимания',unknown:'Ожидает агента',resolved:'Устранён',human:'Передан человеку',queued:'Одобрено',running:'Исполняется',verify:'Проверяется',succeeded:'Подтверждено',failed:'Не устранён',cancelled:'Отменено'};
 try{sessionStorage.removeItem('labwatch_key')}catch{}
 for(const el of document.querySelectorAll('.brand-symbol'))el.innerHTML=ico('brand');
@@ -23,7 +23,9 @@ async function api(path,body,opts={}){
  return response;
 }
 async function json(path,body){const epoch=generation;const value=await (await api(path,body)).json();if(epoch!==generation)throw Error('Сеанс завершён');return value}
-function lock(){generation++;resetDesk();filter='';simData={};busy=false;clearError();$('#toast').classList.add('hidden');$('#login-error').textContent='';token='';snap=null;page='overview';refreshed=false;readyResult=null;registerData={device_code:'',label:'',room:'Кабинет A'};resetScan();hideDialog();selectedIncident=null;detailExplanation=null;$('#dialog-content').innerHTML='';$('#view').innerHTML='';$('#nav').innerHTML='';$('#subtitle').textContent='';$('#ai-side').textContent='';$('#key').value='';$('#shell').classList.add('hidden');$('#login').classList.remove('hidden');$('#chat-tools').innerHTML='';applyTheme('blue')}
+function lock(){
+ if(token&&$('#shell').classList.contains?.('hidden')===false)fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token},keepalive:true}).catch(()=>{});
+ window.resetMini?.();generation++;resetDesk();filter='';simData={};busy=false;clearError();$('#toast').classList.add('hidden');$('#login-error').textContent='';token='';snap=null;page='overview';refreshed=false;readyResult=null;registerData={device_code:'',label:'',room:'Кабинет A'};resetScan();hideDialog();selectedIncident=null;detailExplanation=null;$('#dialog-content').innerHTML='';$('#view').innerHTML='';$('#nav').innerHTML='';$('#subtitle').textContent='';$('#username').value='';$('#key').value='';$('#shell').classList.add('hidden');$('#login').classList.remove('hidden');$('#chat-tools').innerHTML='';applyTheme('blue')}
 function openShell(){$('#login').classList.add('hidden');$('#shell').classList.remove('hidden')}
 function deviceBadge(d){return badge(d.state)+(d.issued&&d.state!=='issued'?' '+badge('issued'):'')}
 function badge(s){return '<span class="badge '+e(s)+'">'+e(states[s]||s)+'</span>'}
@@ -78,10 +80,10 @@ function render(){
  navEl.innerHTML=items.map(([key,title,icon])=>'<button type="button" class="nav-button '+(page===key?'active':'')+'" data-action="nav" data-page="'+key+'" '+(page===key?'aria-current="page"':'')+'>'+ico(icon)+e(title)+'</button>').join('');
  navEl.scrollLeft=previousScroll;
  $('#page-title').textContent=items.find(x=>x[0]===page)?.[1]||(page==='checkout'?'История выдач':'Обзор');
- $('#subtitle').innerHTML=ico('person')+'<span>'+(curator?'Куратор':'Ученик')+'<small>'+e(snap.staff.id)+'</small></span>';
+ $('#subtitle').innerHTML=ico('person')+'<span>'+(curator?'Куратор':'Ученик')+'<small>'+e(snap.staff.display||snap.staff.id)+'</small></span>';
  $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','settings','software'].includes(page));
- $('#connection-text').textContent=snap.demo?'Локальный тест':'На связи';
- $('#ai-side').textContent=curator&&snap.ai_model?modelName(snap.ai_model):'';
+ $('#connection-text').textContent='';
+ window.syncMini?.();
  $('#chat-tools').innerHTML=page==='assistant'?btn('dialogs',ico('history')+' История','','flat btn-sm')+btn('new-chat',ico('plus')+' Новый чат','','primary btn-sm'):'';
  $('#shell').classList.toggle('chat-layout',page==='assistant');
  $('#view').innerHTML=({overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,settings,software,student})[page]();
@@ -105,10 +107,10 @@ async function refresh(force=false){
  const work=(async()=>{
   try{
    const next=await json('/api/state');if(startedToken!==token)return;
-   snap=next;$('#connection-dot').classList.remove('disconnected');$('#last-refresh').textContent='Обновлено: '+new Date().toLocaleTimeString('ru-RU');
-   if(!refreshed||force||((page!=='student'||!document.querySelector('#link-form')?.closest('details')?.open)&&!['assistant','settings','software'].includes(page)&&canRefreshView())){render();refreshed=true}
+   snap=next;$('#connection-dot').classList.remove('disconnected');
+   if(!refreshed||force||(!['assistant','settings','software'].includes(page)&&canRefreshView())){render();refreshed=true}
    else if(selectedIncident!==null&&$('#dialog').open&&!busy)renderIncident();
-   $('#connection-text').textContent=snap.demo?'Локальный тест':'На связи';updateDesk();openShell()
+   $('#connection-text').textContent='';updateDesk();openShell();window.syncMini?.();autoReview()
   }catch(err){
    if(startedToken!==token)return;
    $('#connection-dot').classList.add('disconnected');$('#connection-text').textContent='Нет связи с сервером';if(force)notify(err.message,true)
@@ -127,7 +129,16 @@ async function actionWork(fn){
 }
 $('#login-form').addEventListener('submit',async ev=>{
  ev.preventDefault();const button=ev.target.querySelector('button');if(button.disabled)return;button.disabled=true;
- token=$('#key').value.trim();const startedToken=token;$('#login-error').textContent='';
+ const username=$('#username').value.trim(),password=$('#key').value;
+ $('#login-error').textContent='';
+ if(username){
+  try{
+   const response=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password}),signal:AbortSignal.timeout(15000)});
+   const result=await response.json();if(!response.ok||!result.session)throw Error(result.detail||'Ошибка входа');
+   token=result.session
+  }catch(err){$('#login-error').textContent=err.message;button.disabled=false;return}
+ }else token=password.trim();
+ const startedToken=token;
  try{const next=await json('/api/state');if(token!==startedToken)return;snap=next;desk.mode=snap.ai_model?'main':'local';lastActivity=Date.now();$('#key').value='';openShell();render();refreshed=true;openSticker()}
  catch(err){if(!token||token===startedToken){lock();$('#login-error').textContent=err.message}}
  finally{button.disabled=false}
@@ -150,7 +161,7 @@ document.addEventListener('change',ev=>{
  if(t.id==='overview-room'){config.room=t.value;render()}
  if(t.classList.contains('sim-mode'))simData[t.dataset.id]=t.value;
 });
-const extraForms=new Set(['budget-form','model-form','pair-form','assistant-form','member-form','edit-device-form']);
+const extraForms=new Set(['profile-form','model-form','pair-form','assistant-form','member-form','edit-device-form']);
 const workflowForms=new Set(['register-form','readiness-form',...extraForms]);
 function submitWorkflow(f){
  if(!f||!workflowForms.has(formKind(f))||busy||!token||!f.reportValidity())return;
@@ -198,7 +209,7 @@ document.addEventListener('click',ev=>{
   if(a==='explain'){const target=selectedIncident;const current=generation;let result;detailExplanation={source:'Диагностика',text:'Анализ…'};renderIncident();try{result=await json('/api/incidents/'+id+'/explain',{})}catch(err){result={source:'Диагностика',text:'Не удалось получить объяснение: '+err.message}}if(current===generation&&target===selectedIncident&&$('#dialog').open){detailExplanation=result;renderIncident()}}
   if(a==='sim-apply'){const mode=simData[id]||snap.devices.find(x=>x.id===id).sim_mode;await json('/api/sim',{device_id:id,mode});delete simData[id];notify('Сценарий применён')}
   if(a==='quick-return'){const loan_id=Number(t.dataset.loan);if(!loan_id)throw Error('Обновите список выдач');hideDialog();await json('/api/return',{device_id:id,loan_id});notify('Возврат зарегистрирован')}
-  if(a==='qr'){desk.detail=null;const r=await api('/api/label/'+encodeURIComponent(id));const blob=await r.blob();const url=URL.createObjectURL(blob);showDialog(dlgTop('QR-метка '+id)+'<p>Распечатайте метку и закрепите её на ноутбуке. Ученик откроет кабинет камерой телефона.</p><img class="qr" alt="QR '+e(id)+'" src="'+url+'"><a class="link-button" href="'+url+'" download="'+e(id)+'.svg">Скачать SVG-метку</a>');setTimeout(()=>URL.revokeObjectURL(url),120000)}
+  if(a==='qr'){desk.detail=null;const r=await api('/api/label/'+encodeURIComponent(id));const blob=await r.blob();const url=URL.createObjectURL(blob);showDialog(dlgTop('QR-метка '+id)+'<p>Распечатайте метку и закрепите её на ноутбуке. </p><img class="qr" alt="QR '+e(id)+'" src="'+url+'"><a class="link-button" href="'+url+'" download="'+e(id)+'.svg">Скачать QR</a>');setTimeout(()=>URL.revokeObjectURL(url),120000)}
  })
 });
 document.addEventListener('pointerdown',()=>{lastPointer=lastActivity=Date.now()},true);
@@ -210,4 +221,5 @@ function pollDashboard(){
 }
 let lastStudentPoll=0;
 document.addEventListener('visibilitychange',()=>{lastStudentPoll=0;pollDashboard()});
-setInterval(pollDashboard,3000);
+window.addEventListener('online',pollDashboard);
+setInterval(pollDashboard,2500);
