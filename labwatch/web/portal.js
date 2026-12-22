@@ -45,7 +45,7 @@ async function loadPane(section){
   }
  }catch(err){if(current===desk&&page===section)notify(err.message,true)}
 }
-const roleLabel={student:'Ученик',curator:'Куратор',director:'Директор'};
+const roleLabel={student:'Ученик',curator:'Куратор',director:'Наблюдатель'};
 const ownerAccount=()=>['railway-admin','bootstrap'].includes(snap.staff.id);
 function accountRows(){
  if(!desk.members)return '<p class="muted">Получаю список…</p>';
@@ -53,12 +53,12 @@ function accountRows(){
   const root=['railway-admin','bootstrap'].includes(m.id);
   const own=m.id===snap.staff.id;
   const control=own?'Вы':root?'Владелец':m.role==='director'&&!ownerAccount()?'Только просмотр':'';
-  return '<div class="account-row"><div><strong>'+e(m.display||m.id)+'</strong><p class="muted small">'+(m.display?e(m.id)+' · ':'')+roleLabel[m.role]+(!m.active?' · Доступ отозван':'')+'</p></div>'+
+  return '<div class="account-row"><div><strong>'+e(m.display||m.id)+'</strong><p class="muted small">'+(m.display?e(m.id)+' · ':'')+(m.title?e(m.title)+' · ':'')+roleLabel[m.role]+(!m.active?' · Доступ отозван':'')+'</p></div>'+
    (control?'<span class="muted small">'+control+'</span>':'<div>'+(m.active&&ownerAccount()?btn('edit-role','Роль',m.id,'flat btn-sm'):'')+btn('rotate-account','Сменить доступ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>')+'</div>'
  }).join('')
 }
 function showKey(r){
- showDialog(dlgTop('Личный ключ · '+r.id)+'<p>'+(r.role==='student'?'Ученику будут видны только его выдачи.':r.role==='director'?'Директору доступна только сводка.':'Куратор может управлять техникой и аккаунтами.')+' Скопируйте ключ сейчас и передайте лично. Повторно он не отображается.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg)
+ showDialog(dlgTop('Личный ключ · '+r.id)+'<p>'+(r.role==='student'?'Ученику будут видны только его выдачи.':r.role==='director'?'Доступна только сводка.':'Куратор может управлять техникой и аккаунтами.')+' Скопируйте ключ сейчас и передайте лично. Повторно он не отображается.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg)
 }
 function settings(){
  const colors=Object.entries(themes).map(([v,title])=>'<button class="swatch swatch-'+v+'" type="button" data-action="theme" data-id="'+v+'" aria-pressed="'+(v===snap.theme)+'"><span></span>'+title+'</button>').join('');
@@ -67,8 +67,8 @@ function settings(){
  const ai=panel('Помощник','<div class="panel-body"><div class="account-row"><div><p class="muted small">Основная модель</p><strong>'+e(modelName(snap.ai_model))+'</strong></div><span class="muted">'+e(snap.ai_provider||'Без API')+'</span></div>'+
   '<p class="small muted">'+(snap.ai_origin==='locked'?'Ключ недоступен. Добавьте его заново.':snap.ai_checked_at?'Последняя проверка · '+dt(snap.ai_checked_at):'Подключение не подтверждено')+'</p>'+
   (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить подключение')+'</div>':'')+'</div>');
- const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(snap.staff.display||snap.staff.id)+'"></label><button class="secondary">Сохранить</button></form><div class="actions">'+btn('director-mode','Режим директора','','flat')+'</div></div>');
- const people=panel('Аккаунты','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Роль<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option>'+(ownerAccount()?'<option value="director">Директор</option>':'')+'</select></label><label>Имя<input name="display" maxlength="60" required autocomplete="off"></label></div>'+
+ const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(snap.staff.display||snap.staff.id)+'"></label><label>Роль<input name="title" maxlength="40" placeholder="Куратор" value="'+e(snap.staff.title)+'" aria-describedby="title-note"></label><small class="muted" id="title-note">Название роли не меняет права доступа.</small><button class="secondary">Сохранить</button></form></div>');
+ const people=panel('Аккаунты','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Права доступа<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option>'+(ownerAccount()?'<option value="director">Наблюдатель</option>':'')+'</select></label><label>Имя<input name="display" maxlength="60" required autocomplete="off"></label></div>'+
  '<div class="form-row"><label>Логин<input name="username" maxlength="32" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="ivan08" autocomplete="off"></label><label>Пароль<input name="password" type="password" required minlength="10" maxlength="128" placeholder="От 10 символов" autocomplete="new-password"></label></div><button class="primary">Создать аккаунт</button></form><div id="members">'+accountRows()+'</div></div>');
  return '<div class="preferences"><div>'+profile+style+ai+'</div>'+people+'</div>'
 }
@@ -244,22 +244,14 @@ async function dialogList(){
  (dialogs.map(t=>'<div class="account-row"><div>'+btn('open-chat',e(t.title),t.id,'link-button')+'<p class="muted small">'+dt(t.updated)+' · '+e(t.device||'Все ПК')+'</p></div>'+btn('delete-chat',ico('trash')+' Удалить',t.id,'flat btn-sm')+'</div>').join('')||'<p class="empty">Сохранённых диалогов нет.</p>')+modalMsg)
 }
 function handlePortal(a,id,t){
- if(a==='director-mode'){
-  if(confirm('Открыть сводку без прав управления? Для возврата в кабинет куратора потребуется повторный вход.')){
-   actionWork(async()=>{
-    const r=await json('/api/director-session',{});
-    lock();token=r.session;lastActivity=Date.now();await refresh(true)
-   })
-  }
-  return true
- }
  if(a==='edit-role'){
   const m=desk.members.find(x=>x.id===id);
-  showDialog(dlgTop('Роль · '+id)+'<form id="role-form" class="stack" data-id="'+e(id)+'"><label>Роль<select name="role">'+Object.entries(roleLabel).map(([v,label])=>'<option value="'+v+'" '+(m.role===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p class="muted small" id="role-info"></p><button class="primary">Сохранить роль</button></form>'+modalMsg);
+  showDialog(dlgTop('Роль · '+id)+'<form id="role-form" class="stack" data-id="'+e(id)+'"><label>Роль<input name="title" maxlength="40" value="'+e(m.title)+'" placeholder="'+roleLabel[m.role]+'"></label><label>Права доступа<select name="role">'+Object.entries(roleLabel).map(([v,label])=>'<option value="'+v+'" '+(m.role===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p class="muted small" id="role-info"></p><button class="primary">Сохранить роль</button></form>'+modalMsg);
   const sel=$('#role-form select');
-  sel.onchange=()=>{
+  const field=$('#role-form input');
+  field.oninput=sel.onchange=()=>{
    $('#role-info').textContent={curator:'Управление устройствами, аккаунтами и ИИ.',director:'Только сводка по кабинетам и проблемам.',student:'Выдача и возврат своего ноутбука.'}[sel.value];
-   $('#role-form button').disabled=sel.value===m.role
+   $('#role-form button').disabled=sel.value===m.role&&field.value===(m.title||"")
   };sel.onchange();return true
  }
  if(a==='new-chat'){newChat(desk.device);render();$('#ask-text').focus();return true}

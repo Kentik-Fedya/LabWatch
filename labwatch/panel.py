@@ -47,7 +47,10 @@ class Question(Body):
 class Login(Body):
     username:StaffCode
     password:SecretStr=Field(min_length=1,max_length=128)
+class Title(Body):
+    title:str=Field(max_length=40)
 class Profile(Body):
+    title:str|None=Field(default=None,max_length=40)
     display:str=Field(min_length=1,max_length=60)
 class Member(Body):
     display:str|None=Field(default=None,max_length=60)
@@ -55,6 +58,7 @@ class Member(Body):
     username:StaffCode
     role:Literal["curator","student","director"]
 class RoleChange(Body):
+    title:str=Field(default="",max_length=40)
     role:Literal["curator","student","director"]
 class Limit(Body):
     cap:int=Field(ge=0,le=5000,strict=True)
@@ -255,23 +259,25 @@ def routes(app,store,staff,account,actor,settings,surface):
             c.execute("DELETE FROM sessions WHERE hash=?",(digest(request.headers["authorization"][7:]),))
         return {"ok":True}
 
-    @app.post("/api/director-session")
-    def director_session(request:Request,user:Annotated[dict,Depends(staff)]):
-        from .store import digest
-        key=secrets.token_urlsafe(36)
+    def save_title(c,uid,value):
+        if not value.strip():
+            c.execute("DELETE FROM titles WHERE owner=?",(uid,))
+            return
+        c.execute("INSERT OR REPLACE INTO titles VALUES(?,?)",(uid,accounts.name(value)))
+
+    @app.post("/api/accounts/{id}/title")
+    def title(id:StaffCode,b:Title,user:Annotated[dict,Depends(staff)]):
+        if user["id"] not in ("railway-admin","bootstrap"):raise Fault(403,"Нужен владелец")
         with store.tx() as c:
-            if not c.execute("SELECT 1 FROM staff WHERE id=? AND token_hash=? AND active=1",(user["id"],user["credential"])).fetchone():
-                raise Fault(403,"Нужен аккаунт школы")
-            c.execute("DELETE FROM sessions WHERE expires<=? OR hash=?",(store.clock(),digest(request.headers["authorization"][7:])))
-            c.execute("INSERT INTO sessions VALUES (?,?,?,?)",(digest(key),user["id"],user["credential"],store.clock()+3600))
-            c.execute("INSERT INTO view_only VALUES (?)",(digest(key),))
-            store._log(c,actor(user),"director_view",None,"Режим просмотра")
-        return {"session":key}
+            if not c.execute("SELECT 1 FROM people WHERE id=?",(id,)).fetchone():raise Fault(404,"Аккаунт не найден")
+            save_title(c,id,b.title)
+        return {"ok":True}
 
     @app.post("/api/profile")
     def profile(b:Profile,user:Annotated[dict,Depends(staff)]):
         display=accounts.name(b.display)
         with store.tx() as c:
+            if b.title is not None:save_title(c,user["id"],b.title)
             c.execute("INSERT INTO profiles(owner,display) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET display=excluded.display",(user["id"],display))
         return {"display":display}
 
@@ -291,7 +297,7 @@ def routes(app,store,staff,account,actor,settings,surface):
 
     @app.post("/api/accounts/{id}/role")
     def change_role(id:StaffCode,b:RoleChange,user:Annotated[dict,Depends(staff)]):
-        return portal.switch_role(store,user,id,b.role)
+        return portal.switch_role(store,user,id,b.role,accounts.name(b.title) if b.title.strip() else "")
 
     @app.post("/api/accounts/{id}/revoke")
     def revoke(id:StaffCode,user:Annotated[dict,Depends(staff)]):

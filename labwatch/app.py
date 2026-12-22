@@ -198,7 +198,9 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   common={"version":__version__,"staff":identity,"theme":portal.theme(store,identity)}
   with store.lock:
    profile=store.db.execute("SELECT display FROM profiles WHERE owner=?",(identity["id"],)).fetchone()
+   title=store.db.execute("SELECT title FROM titles WHERE owner=?",(identity["id"],)).fetchone()
   if profile:common["staff"]=identity|{"display":profile[0]}
+  if title:common["staff"]=common["staff"]|{"title":title[0]}
   if identity["role"]=="director":
    return common|portal.summary(store.snapshot())
   if identity["role"]=="student":

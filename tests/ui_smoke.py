@@ -64,13 +64,13 @@ def main():
                     assert p.url.rstrip("/")==origin
                     expect(p.locator("#shell")).to_be_visible()
                     if native:
-                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.7.exe install")
-                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.7.exe check")
+                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.8.exe install")
+                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.8.exe check")
                         expect(p.locator("#pair-status")).to_contain_text("До истечения кода",timeout=6000)
                         with p.expect_download() as downloaded:
                             p.locator("dialog [data-action=installer]").click()
                         attachment=downloaded.value
-                        assert attachment.suggested_filename=="LabWatch-0.8.7.exe"
+                        assert attachment.suggested_filename=="LabWatch-0.8.8.exe"
                         blob=attachment.path().read_bytes()
                         attachment.delete()
                         binary=(ROOT/"LabWatch.exe").read_bytes()
@@ -97,7 +97,7 @@ def main():
                 agent=register("qa-01")
                 print("PASS login rejection + authorized login + lowercase device ID and registration",flush=True)
                 def sample(**kwargs):
-                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.7","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
+                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.8","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
                 request("/api/agent/QA-01/telemetry",agent,sample())
                 import sqlite3
                 expect(p.locator("#nav [data-page=checkout]")).to_have_count(0)
@@ -275,9 +275,13 @@ def main():
                 expect(p.locator("#nav [data-page=team]")).to_have_count(0)
                 navigate("Настройки")
                 expect(p.locator("#budget-form")).to_have_count(0)
-                p.locator("#profile-form input").fill("Тест")
+                p.locator("#profile-form [name=display]").fill("Тест")
+                p.locator("#profile-form [name=title]").fill("Директор")
                 p.locator("#profile-form button").click()
                 expect(p.locator("#subtitle")).to_contain_text("Тест")
+                expect(p.locator("#subtitle")).to_contain_text("Директор")
+                expect(p.locator("[data-action=director-mode]")).to_have_count(0)
+                expect(p.locator("#member-form")).to_be_visible()
                 idle()
                 p.locator("#orb").click()
                 p.locator("#mini-text").fill("Сколько устройств?")
@@ -359,13 +363,15 @@ def main():
                 print("PASS revoked device blocked, restored theme, curator management and private student view",flush=True)
                 navigate("Настройки")
                 p.locator("[data-action=edit-role][data-id=QA-STUDENT]").click()
+                p.locator("#role-form input").fill("Староста")
+                p.locator("#role-form button").click()
+                expect(p.locator("#members")).to_contain_text("Староста")
+                idle()
+                p.locator("[data-action=edit-role][data-id=QA-STUDENT]").click()
                 p.locator("#role-form select").select_option("director")
                 p.locator("#role-form button").click()
-                expect(p.locator("#members")).to_contain_text("Директор")
+                expect(p.locator("#members")).to_contain_text("Наблюдатель")
                 idle()
-                p.locator("[data-action=director-mode]").click()
-                expect(p.locator("#page-title")).to_have_text("Сводка")
-                expect(p.locator("#orb")).not_to_be_visible()
                 p.locator("#logout").click()
                 p.locator("#username").fill("QA-STUDENT")
                 p.locator("#key").fill(pupil)
@@ -373,7 +379,7 @@ def main():
                 expect(p.locator("#page-title")).to_have_text("Сводка")
                 expect(p.locator("#view")).to_contain_text("По кабинетам")
                 expect(p.locator("#nav [data-page=agents]")).to_have_count(0)
-                print("PASS director session, same login after role change",flush=True)
+                print("PASS editable title, independent access and same login",flush=True)
                 expect(p.locator("#logout")).to_be_visible()
                 p.locator("#logout").click();expect(p.locator("#login")).to_be_visible()
                 assert not errors,errors
