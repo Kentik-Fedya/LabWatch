@@ -18,7 +18,7 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.1')+'.exe';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.2')+'.exe';
  const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
@@ -74,8 +74,8 @@ function inspect(id,live=false){
  const management=real&&admin?'<h3>Управление агентом</h3><div class="actions">'+
  (managed?btn(d.paused?'resume':'pause',d.paused?'Возобновить сбор':'Приостановить сбор',id):'')+
  (snap.installer?btn('pair-new','Подключить заново',id):'')+
- (!managed&&!snap.installer?btn('rotate-token','Перевыпустить токен',id,'flat'):'')+(d.connected||d.pair_pending?btn('detach','Отозвать доступ',id,'danger'):'')+
- '</div><p class="small muted">Пауза оставляет только проверку разрешения на сбор. Отзыв остановит связь. Для удаления службы выполните .\\LabWatch.exe remove на самом ПК.</p>':'';
+ (!managed&&!snap.installer?btn('rotate-token','Перевыпустить токен',id,'flat'):'')+(d.connected||d.pair_pending?btn('detach','Отозвать доступ',id,'danger'):'')+btn('remove','Удалить из парка',id,'danger')+
+ '</div><p class="small muted">Пауза оставляет только проверку разрешения на сбор. Отзыв остановит связь. Для удаления службы на ПК откройте скачанный установщик ещё раз и подтвердите удаление.</p>':'';
  const html=dlgTop(d.label)+'<p class="muted">'+e(id)+' · '+e(d.room)+' · '+(real?(managed?'Агент '+e(d.agent_version):'Реальный ПК'):'Симуляция')+'</p>'+
  '<div class="detail-grid"><div>Состояние<strong>'+deviceBadge(d)+'</strong></div><div>CPU'+metric(d.cpu)+'</div><div>RAM'+metric(d.ram)+'</div><div>Диск'+metric(d.disk)+'</div><div>Заряд<strong>'+batteryMetric(d)+'</strong></div><div>Последний замер<strong>'+dt(d.last_seen)+'</strong></div></div>'+
  (d.fresh&&d.charging!=null?'<p>'+(d.charging?'Питание подключено':'Работает от батареи')+'</p>':'')+
@@ -101,7 +101,7 @@ function handleDesk(a,id,t){
  if(a==='issue-device'){checkoutData={device:id,borrower:'',manual_confirmed:false};go('checkout');$('#checkout-form input[name=borrower]')?.focus();return true}
  if(handlePortal(a,id,t))return true;
  if(a==='copy'){copyText('#'+id);return true}
- if(!['pause','resume','detach','diagnose','ai-check','ai-off'].includes(a))return false;
+ if(!['pause','resume','detach','remove','diagnose','ai-check','ai-off'].includes(a))return false;
  actionWork(async()=>{
   if(a==='ai-check'||a==='ai-off'){
    if(a==='ai-off'&&!confirm('Отключить ИИ для всех сотрудников и удалить ключ, сохранённый в кабинете?'))return;
@@ -111,11 +111,17 @@ function handleDesk(a,id,t){
   }
   const d=snap.devices.find(x=>x.id===id);
   if(!d)return;
+  if(a==='remove'&&!confirm('Удалить '+id+' из парка? Ключ агента и все коды подключения этого ПК будут отозваны. История сохранится. Для удаления службы с самого ПК нужен администратор Windows.'))return;
   if(a==='detach'&&!confirm('Отключить '+id+'? Текущий доступ агента и код установки будут отозваны.'))return;
   if(a==='pause'&&!confirm('Приостановить сбор на '+id+'? Агент продолжит проверять разрешение на возобновление.'))return;
   const mode=a==='pause'||a==='resume';
   const endpoint=mode?'pause':a;
   await json('/api/devices/'+encodeURIComponent(id)+'/'+endpoint,mode?{paused:a==='pause'}:{});
+  if(a==='remove'){
+   hideDialog();desk.detail=null;
+   if(desk.device===id)newChat();
+   notify('Устройство удалено из парка. Доступ отозван.');return
+  }
   if(a==='diagnose'&&!$('#dialog').open)inspect(id);
   notify(a==='diagnose'?'Запрос принят':mode?'Режим сбора изменён':'Доступ отозван')
  });return true
@@ -133,6 +139,11 @@ function deskSubmit(f,formID){
  return actionWork(async()=>{
   if(formID==='pair-form'){
    const r=await json('/api/devices/'+encodeURIComponent(f.dataset.id)+'/pair',{allow_repair:data.has('allow_repair')});deviceSetup(r)
+  }
+  if(formID==='budget-form'){
+   const cap=Number(value('cap'));
+   if(snap.ai_limit>0&&(cap===0||cap>snap.ai_limit)&&!confirm('Изменить общий лимит для всех кураторов? Провайдер может списать средства.'))return;
+   await json('/api/ai/budget',{cap});notify('Лимит ИИ сохранён');return
   }
   if(formID==='member-form'){
    if(value('role')==='curator'&&!confirm('Выдать полный доступ к управлению всей техникой и настройкам?'))return;

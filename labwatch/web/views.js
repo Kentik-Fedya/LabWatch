@@ -66,7 +66,8 @@ function agents(){
    '<div>'+deviceBadge(d)+'<p class="small muted">'+e(info)+'</p>'+(problem?btn('incident',e(problem.title),problem.id,'link-button'):'')+'</div>'+
    '<div class="actions">'+(d.agent_version&&d.fresh&&!d.checking?btn('diagnose','Проверить сейчас',d.id,'flat btn-sm'):'')+
    (d.agent_version?btn(d.paused?'resume':'pause',d.paused?'Возобновить':'Пауза',d.id,'flat btn-sm'):'')+
-   btn('device','Управление',d.id,'secondary btn-sm')+'</div></article>'
+   btn('device','Управление',d.id,'secondary btn-sm')+
+   (d.connected||d.pair_pending?btn('detach','Отозвать доступ',d.id,'danger btn-sm'):btn('remove','Удалить из парка',d.id,'danger btn-sm'))+'</div></article>'
  }).join('');
  const search='<input id="agent-filter" aria-label="Поиск агентов" value="'+e(desk.agentQuery)+'" placeholder="ID, название или кабинет">';
  return panel('Агенты Windows','<div class="panel-body"><div class="chips">'+choices+'</div>'+

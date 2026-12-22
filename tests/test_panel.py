@@ -40,7 +40,7 @@ class Panel(unittest.TestCase):
    for h in [{},self.pupil]:
     self.assertIn(self.post("installer",{"code":code},h).status_code,(401,403))
    r=self.post("installer",{"code":code})
-   self.assertIn("LabWatch-0.8.1.exe",r.headers["content-disposition"])
+   self.assertIn("LabWatch-0.8.2.exe",r.headers["content-disposition"])
    self.assertEqual(r.content,b"MZsigned-test-body"+TRAILER+code.encode())
    self.assertNotIn(self.env["LABWATCH_ADMIN_KEY"].encode(),r.content)
    self.assertIn("no-store",r.headers["cache-control"])
@@ -221,6 +221,53 @@ class Panel(unittest.TestCase):
   self.assertEqual(r["check"],"QA-01")
   self.assertIn("diagnostic_id",self.sample().json())
   self.assertEqual(self.post("assistant",{"text":"Покажи ошибки QA-01"}).json()["device"],"QA-01")
+ def test_remove_and_reuse(self):
+  self.enroll();self.sample()
+  old=self.agent
+  path="devices/QA-01/remove"
+  self.assertEqual(self.post(path,{},self.pupil).status_code,403)
+  self.assertEqual(self.post("checkout",{"device_id":"QA-01","borrower":"U01"}).status_code,200)
+  self.assertEqual(self.post(path,{},self.cur).status_code,409)
+  self.assertEqual(self.post("return",{"device_id":"QA-01"}).status_code,200)
+  self.assertEqual(self.post(path,{},self.cur).status_code,200)
+  self.assertEqual(self.sample().status_code,401)
+  self.assertEqual(self.state()["devices"],[])
+  self.enroll()
+  self.assertEqual(self.post("agent/QA-01/control",{},old).status_code,401)
+  self.assertEqual(self.sample().status_code,200)
+ def test_retirement_once(self):
+  code=self.pair()
+  cutoff=time.time()
+  self.assertEqual(self.post("devices",{"id":"LATER","room":"A","label":"A","pair":True}).status_code,200)
+  self.assertEqual(self.s.retire_before(cutoff),(1,0,1))
+  self.assertEqual(self.post("enroll",{"code":code},{}).status_code,410)
+  self.assertIsNone(self.s.retire_before(cutoff))
+  self.assertEqual([d["id"] for d in self.state()["devices"]],["LATER"])
+ def test_retirement_protects_active(self):
+  self.enroll();self.sample()
+  self.post("checkout",{"device_id":"QA-01","borrower":"U01"})
+  self.assertEqual(self.s.retire_before(time.time()),(0,1,1))
+  self.assertEqual(self.sample().status_code,200)
+ def test_ai_quota_and_rapid_followup(self):
+  self.assertEqual(self.post("ai/budget",{"cap":0},self.pupil).status_code,403)
+  for value in (True,-1,5001,0.5):
+   self.assertEqual(self.post("ai/budget",{"cap":value},self.cur).status_code,422)
+  self.assertEqual(self.post("ai/budget",{"cap":3},self.cur).status_code,200)
+  with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
+   res=conn.return_value.getresponse.return_value
+   res.status=200;res.read.return_value=b'{"choices":[{"message":{"content":"OK"}}]}'
+   cfg={"provider":"SandBase","model":"test/model","key":secrets.token_urlsafe(34),"operators":[]}
+   self.assertEqual(self.post("ai/configure",cfg,self.cur).status_code,200)
+   ask=lambda:self.post("assistant",{"text":"question","external":True},self.cur).json()
+   self.assertTrue(ask()["ai"]);self.assertTrue(ask()["ai"])
+   failed=ask()
+   self.assertFalse(failed["ai"]);self.assertIn("Лимит",failed["reason"])
+   self.assertEqual(conn.call_count,3)
+   with TestClient(build(self.env)) as client:
+    state=client.get("/api/state",headers=self.cur).json()
+    self.assertEqual((state["ai_used"],state["ai_limit"]),(3,3))
+   self.post("ai/budget",{"cap":5},self.cur)
+   self.assertTrue(ask()["ai"])
  def test_software_requests(self):
   self.enroll();self.sample()
   ans=self.post("assistant",{"text":"Установи VS Code на все ПК","external":True},self.cur).json()

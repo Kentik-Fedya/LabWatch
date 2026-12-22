@@ -28,6 +28,7 @@ class Store:
    self.db.executescript("""
    PRAGMA foreign_keys=ON;
    PRAGMA journal_mode=WAL;
+   CREATE TABLE IF NOT EXISTS fleet_operations(marker TEXT PRIMARY KEY,completed REAL NOT NULL,removed INTEGER,skipped INTEGER);
    CREATE TABLE IF NOT EXISTS devices(
     id TEXT PRIMARY KEY, label TEXT NOT NULL, room TEXT NOT NULL,
     kind TEXT NOT NULL CHECK(kind IN ('real','sim')), token_hash TEXT,
@@ -81,7 +82,7 @@ class Store:
    # Additive migration; transaction serializes concurrent gateway/panel startup.
    with self.tx() as c:
     columns={r["name"] for r in c.execute("PRAGMA table_info(devices)")}
-    for name,typ in (("power_hint","TEXT"),("power_at","REAL"),("agent_version","TEXT"),("system_events","TEXT"),("events_at","REAL"),("diagnostic_id","TEXT"),("diagnostic_at","REAL"),("checked_at","REAL"),("paused","INTEGER DEFAULT 0"),("control_at","REAL"),("paired_at","REAL")):
+    for name,typ in (("power_hint","TEXT"),("power_at","REAL"),("agent_version","TEXT"),("system_events","TEXT"),("events_at","REAL"),("diagnostic_id","TEXT"),("diagnostic_at","REAL"),("checked_at","REAL"),("paused","INTEGER DEFAULT 0"),("control_at","REAL"),("paired_at","REAL"),("retired_at","REAL")):
      if name not in columns:c.execute("ALTER TABLE devices ADD COLUMN "+name+" "+typ)
  def close(self):
   with self.lock: self.db.close()
@@ -94,7 +95,7 @@ class Store:
  def _log(self,c,actor,event,device=None,detail=""):
   c.execute("INSERT INTO audit(at,actor,event,device_id,detail) VALUES(?,?,?,?,?)",(self.clock(),actor,event,device,detail[:500]))
  def _device(self,c,id):
-  d=c.execute("SELECT * FROM devices WHERE id=?",(id,)).fetchone()
+  d=c.execute("SELECT * FROM devices WHERE retired_at IS NULL AND id=?",(id,)).fetchone()
   if not d: raise Fault(404,"Устройство не найдено")
   return d
  def _loan(self,c,id): return c.execute("SELECT * FROM loans WHERE device_id=? AND returned IS NULL",(id,)).fetchone()
@@ -200,7 +201,7 @@ class Store:
  def check_group(self,actor,room=None):
   # Only existing enrolled Windows agents can receive the built-in check.
   with self.tx() as c:
-   group=c.execute("SELECT * FROM devices WHERE kind='real' ORDER BY id").fetchall()
+   group=c.execute("SELECT * FROM devices WHERE retired_at IS NULL AND kind='real' ORDER BY id").fetchall()
    if room is not None:
     group=[d for d in group if d["room"].strip().casefold() in (room.casefold(),"кабинет "+room.casefold())]
    if not group:raise Fault(404,"В этой группе нет зарегистрированных ноутбуков.")
@@ -213,22 +214,54 @@ class Store:
      skipped.append(d["id"])
     else:targets.append(d["id"])
    return {"requested":now,"expires":now+60,"targets":targets,"skipped":skipped}
- def detach(self,id,actor):
+ def _retire(self,c,id,actor,remove):
+  d=self._device(c,id)
+  if d["kind"]!="real" or self._job(c,id) or self._loan(c,id) or software.installing(c,id):
+   raise Fault(409,"Сначала завершите выдачу, исправление или установку на ПК.")
+  now=self.clock()
+  c.execute("UPDATE software_jobs SET state='cancelled',changed=?,binding=NULL WHERE device=? AND state IN ('waiting','manual')",(now,id))
+  c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
+  c.execute("""UPDATE devices SET token_hash=NULL,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,
+    power_at=NULL,power_hint=NULL,enabled=0,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,
+    events_at=NULL,checked_at=NULL,system_events=NULL,high_count=0,low_count=0,cpu=NULL,ram=NULL,
+    disk=NULL,battery=NULL,charging=NULL,cache_ok=NULL,retired_at=? WHERE id=?""",(now if remove else None,id))
+  c.execute("UPDATE incidents SET resolved=?,updated=?,note='Привязка агента прекращена' WHERE device_id=? AND resolved IS NULL",(now,now,id))
+  self._log(c,actor,"removed" if remove else "detached",id,"Устройство удалено из парка" if remove else "Доступ агента отозван")
+ def detach(self,id,actor,remove=False):
+  with self.tx() as c:self._retire(c,id,actor,remove)
+ def retire_before(self,cutoff):
+  # Operator-only, single-use maintenance. Never affects devices added,
+  # re-paired or used after the specified instant. No web route invokes it.
+  if not 0<cutoff<=self.clock():raise ValueError("Invalid retirement cutoff")
+  marker="retire:"+str(cutoff)
   with self.tx() as c:
-   d=self._device(c,id)
-   if d["kind"]!="real" or self._job(c,id) or self._loan(c,id) or software.installing(c,id):raise Fault(409,"Сначала завершите исправление или выдачу реального ПК")
-   c.execute("UPDATE software_jobs SET state='cancelled',changed=? WHERE device=? AND state IN ('waiting','manual')",(self.clock(),id))
-   c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
-   c.execute("UPDATE devices SET token_hash=NULL,paired_at=NULL,last_seen=NULL,paused=0,control_at=NULL,power_at=NULL,power_hint=NULL,enabled=0,agent_version=NULL,diagnostic_id=NULL,events_at=NULL,checked_at=NULL,system_events=NULL WHERE id=?",(id,))
-   self._log(c,actor,"detached",id,"Доступ агента отозван")
+   if c.execute("SELECT 1 FROM fleet_operations WHERE marker=?",(marker,)).fetchone():return None
+   removed=skipped=0
+   rows=c.execute("SELECT * FROM devices WHERE retired_at IS NULL AND kind='real' AND created<=?",(cutoff,)).fetchall()
+   for d in rows:
+    id=d["id"]
+    if max(d["paired_at"] or 0,d["last_seen"] or 0)>cutoff or c.execute("SELECT 1 FROM audit WHERE device_id=? AND at>? AND event IN ('paired','pair_requested','device_token_rotated','checkout','checkout_manual')",(id,cutoff)).fetchone():
+     skipped+=1
+     continue
+    try:self._retire(c,id,"server-admin",True)
+    except Fault as exc:
+     if exc.status!=409:raise
+     skipped+=1
+    else:removed+=1
+   c.execute("INSERT INTO fleet_operations VALUES (?,?,?,?)",(marker,self.clock(),removed,skipped))
+   return removed,skipped,c.execute("SELECT COUNT(*) FROM devices WHERE kind='real' AND retired_at IS NULL").fetchone()[0]
+ def _new_device(self,c,id,label,room,token_hash):
+  if not c.execute("""INSERT INTO devices(id,label,room,kind,token_hash,created) VALUES(?,?,?,'real',?,?)
+    ON CONFLICT(id) DO UPDATE SET retired_at=NULL,label=excluded.label,room=excluded.room,
+    created=excluded.created,token_hash=excluded.token_hash WHERE devices.retired_at IS NOT NULL AND devices.kind='real'""",
+    (id,label,room,token_hash,self.clock())).rowcount:
+   raise Fault(409,"Этот ID уже зарегистрирован. Откройте устройство и выберите «Подключить заново».")
  def begin_pair(self,id,actor,allow_repair=False,*,new=None):
   code="LW-"+secrets.token_urlsafe(24)
   expires=self.clock()+600
   with self.tx() as c:
    if new:
-    if c.execute("SELECT 1 FROM devices WHERE id=?",(id,)).fetchone():
-     raise Fault(409,"Этот ID уже зарегистрирован. Откройте устройство и выберите «Подключить заново».")
-    c.execute("INSERT INTO devices(id,label,room,kind,token_hash,created) VALUES(?,?,?,?,?,?)",(id,new[0],new[1],"real",None,self.clock()))
+    self._new_device(c,id,new[0],new[1],None)
     self._log(c,actor,"registered",id,"Устройство ожидает первого подключения")
    d=self._device(c,id)
    if d["kind"]!="real":raise Fault(403,"Нужен реальный агент")
@@ -257,8 +290,7 @@ class Store:
  def register(self,id,label,room,actor="admin"):
   token=secrets.token_urlsafe(32)
   with self.tx() as c:
-   if c.execute("SELECT 1 FROM devices WHERE id=?",(id,)).fetchone(): raise Fault(409,"Этот ID уже зарегистрирован")
-   c.execute("INSERT INTO devices(id,label,room,kind,token_hash,created) VALUES(?,?,?,?,?,?)",(id,label,room,"real",digest(token),self.clock()))
+   self._new_device(c,id,label,room,digest(token))
    self._log(c,actor,"registered",id,"Создан уникальный токен устройства")
   return token
  def rotate_device(self,id,actor="admin"):
@@ -461,13 +493,13 @@ class Store:
  def snapshot(self):
   with self.tx() as c:
    self._expire(c)
-   for d in c.execute("SELECT * FROM devices").fetchall():
+   for d in c.execute("SELECT * FROM devices WHERE retired_at IS NULL").fetchall():
     if self._missing(d): self._open(c,d["id"],"offline")
-   dev=[self._public(c,d) for d in c.execute("SELECT * FROM devices ORDER BY id")]
-   inc=[self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents WHERE resolved IS NULL ORDER BY opened DESC,id DESC")]
-   inc += [self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents WHERE resolved IS NOT NULL ORDER BY opened DESC,id DESC LIMIT 300")]
+   dev=[self._public(c,d) for d in c.execute("SELECT * FROM devices WHERE retired_at IS NULL ORDER BY id")]
+   inc=[self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents WHERE device_id IN (SELECT id FROM devices WHERE retired_at IS NULL) AND resolved IS NULL ORDER BY opened DESC,id DESC")]
+   inc += [self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents WHERE device_id IN (SELECT id FROM devices WHERE retired_at IS NULL) AND resolved IS NOT NULL ORDER BY opened DESC,id DESC LIMIT 300")]
    loans=[dict(l) for l in c.execute("SELECT * FROM loans WHERE returned IS NULL ORDER BY opened DESC,id DESC")]
-   loans += [dict(l) for l in c.execute("SELECT * FROM loans WHERE returned IS NOT NULL ORDER BY opened DESC,id DESC LIMIT 300")]
+   loans += [dict(l) for l in c.execute("SELECT * FROM loans WHERE device_id IN (SELECT id FROM devices WHERE retired_at IS NULL) AND returned IS NOT NULL ORDER BY opened DESC,id DESC LIMIT 300")]
    audit=[dict(a) for a in c.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 300")]
    return {"devices":dev,"incidents":inc,"loans":loans,"audit":audit,"now":self.clock(),
     "counts":{"total":len(dev),"ready":sum(d["state"]=="ready" for d in dev),"issued":sum(d["issued"] for d in dev),"incidents":sum(i["resolved"] is None for i in inc)}}
@@ -532,7 +564,7 @@ class Store:
         self._result(c,d["id"],job["id"],True,"Симуляция: кеш восстановлен")
         self._ingest(c,d["id"],self._sim_sample(d["id"],"normal"),False);continue
       self._ingest(c,d["id"],self._sim_sample(d["id"],d["sim_mode"]),False)
-   for d in c.execute("SELECT * FROM devices").fetchall():
+   for d in c.execute("SELECT * FROM devices WHERE retired_at IS NULL").fetchall():
     if self._missing(d):self._open(c,d["id"],"offline")
  def prune(self):
   with self.tx() as c:

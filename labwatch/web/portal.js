@@ -75,9 +75,14 @@ function settings(){
   (snap.operators||[]).map((id,i)=>'<div class="account-row"><span>Консультант '+(i+1)+'</span><strong>'+e(modelName(id))+'</strong></div>').join('')+
   '<p class="small muted">'+(snap.ai_origin==='locked'?'Ключ недоступен. Добавьте его заново.':snap.ai_checked_at?'Последняя проверка · '+dt(snap.ai_checked_at):'Проверьте доступность моделей в настройках.')+'</p>'+
   (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить модели')+'</div>':'')+'</div>');
+ const budget=snap.ai_editable?panel('Лимит ИИ','<div class="panel-body"><form id="budget-form" class="stack">'+
+  '<p class="muted small">Сегодня использовано '+Number(snap.ai_used||0)+' запросов. Счётчик общий для всех кураторов и обновляется в 03:00 по Москве.</p>'+
+  '<label>Запросов в сутки<input required name="cap" type="number" step="1" min="0" max="5000" value="'+Number(snap.ai_limit??30)+'"></label>'+
+  '<p class="muted small">0 отключает суточный лимит. Остаётся защита в 20 запросов за минуту. Проверки моделей и неудачные попытки тоже учитываются. Тариф провайдера действует отдельно.</p>'+
+  '<button class="primary">Сохранить лимит</button></form></div>'):'';
  const people=panel('Доступ','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Роль<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option></select></label><label>Личный ID<input name="username" maxlength="32" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="U-021"></label></div>'+
  '<p class="muted small">ID ученика должен совпадать с кодом получателя при выдаче. Куратор управляет всеми ПК, ключами и настройками.</p><button class="primary">Создать доступ</button></form><div id="members">'+accountRows()+'</div></div>');
- return '<div class="preferences"><div>'+style+ai+'</div>'+people+'</div>'
+ return '<div class="preferences"><div>'+style+ai+budget+'</div>'+people+'</div>'
 }
 function software(){
  const status={waiting:'Ждёт на ПК',manual:'Вручную',running:'Устанавливается',finished:'WinGet завершён',verified:'Проверено',cancelled:'Отменено',expired:'Срок истёк',unconfirmed:'Нет результата',declined:'Отклонено',failed:'Ошибка установки'};
@@ -95,7 +100,8 @@ function newChat(device=''){
 function privacyText(){
  if(!snap.ai_model||desk.mode==='local')return 'Сводка по данным LabWatch без внешнего запроса.';
  const n=desk.mode==='main'?1:desk.mode==='all'?1+(snap.operators||[]).length:2;
- return (n===1?'1 запрос':n+' запроса')+' через '+snap.ai_provider+'. Могут списаться средства. Передаются вопрос, до трёх последних реплик каждой стороны и показатели ПК. Не вводите личные данные.'
+ const usage=snap.ai_limit==null?'':'Сегодня '+Number(snap.ai_used||0)+(snap.ai_limit?' из '+snap.ai_limit:' без суточного лимита')+'. ';
+ return usage+(n===1?'1 запрос':n+' запроса')+' через '+snap.ai_provider+'. Могут списаться средства. Передаются вопрос, до трёх последних реплик каждой стороны и показатели ПК. Не вводите личные данные.'
 }
 function assistant(){
  const ops=snap.operators||[],selected=desk.device;
@@ -196,7 +202,7 @@ async function sendChat(q){
   const result=await json('/api/assistant',req);
   if(current!==desk||seq!==desk.turn)return;
   desk.thread=result.thread_id||null;desk.history.push({...result,q});desk.history=desk.history.slice(-20);
-  if(result.check||result.batch)await refresh(false)
+  if(result.check||result.batch||req.external)await refresh(false)
  }catch(err){
   if(current===desk&&seq===desk.turn){desk.question=desk.question||q;notify(err.message,true)}
  }finally{

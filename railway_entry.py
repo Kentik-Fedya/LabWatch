@@ -64,6 +64,16 @@ def main():
             os.setgid(10001)
             os.setuid(10001)
         app = build()
+        cutoff=os.environ.get("LABWATCH_RETIRE_BEFORE_UTC","")
+        if cutoff:
+            from datetime import datetime,timezone
+            try:
+                instant=datetime.strptime(cutoff,"%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                result=app.state.store.retire_before(instant.timestamp())
+                if result is not None:
+                    print("LabWatch fleet: removed=%d skipped=%d active=%d"%result,flush=True)
+            except ValueError:
+                print("LabWatch fleet: invalid cutoff, no devices removed",flush=True)
         if os.environ.get("LABWATCH_AI_PROBE"):
             import threading
             threading.Thread(target=app.state.models.startup_check,

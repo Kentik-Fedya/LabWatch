@@ -10,7 +10,7 @@ def main():
             sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
         origin=f"http://127.0.0.1:{port}"
         env=os.environ.copy();env.update(LABWATCH_DATA_DIR=tmp,LABWATCH_ADMIN_KEY=admin,PORT=str(port));env.pop("SANDBASE_API_KEY",None)
-        for k in ("LABWATCH_AI_PROBE","RAILWAY_PROJECT_ID","RAILWAY_VOLUME_MOUNT_PATH"):
+        for k in ("LABWATCH_RETIRE_BEFORE_UTC","LABWATCH_AI_PROBE","RAILWAY_PROJECT_ID","RAILWAY_VOLUME_MOUNT_PATH"):
             env.pop(k,None)
         native=(ROOT/"LabWatch.exe").is_file()
         # A local instance, isolated database and a synthetic administrator. Never enroll on the live service.
@@ -55,13 +55,13 @@ def main():
                     assert p.url.rstrip("/")==origin
                     expect(p.locator("#shell")).to_be_visible()
                     if native:
-                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.1.exe install")
-                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.1.exe check")
+                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.2.exe install")
+                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.2.exe check")
                         expect(p.locator("#pair-status")).to_contain_text("До истечения кода",timeout=6000)
                         with p.expect_download() as downloaded:
                             p.locator("dialog [data-action=installer]").click()
                         attachment=downloaded.value
-                        assert attachment.suggested_filename=="LabWatch-0.8.1.exe"
+                        assert attachment.suggested_filename=="LabWatch-0.8.2.exe"
                         blob=attachment.path().read_bytes()
                         attachment.delete()
                         binary=(ROOT/"LabWatch.exe").read_bytes()
@@ -88,7 +88,7 @@ def main():
                 agent=register("qa-01")
                 print("PASS login rejection + authorized login + lowercase device ID and registration",flush=True)
                 def sample(**kwargs):
-                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.1","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
+                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.2","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
                 request("/api/agent/QA-01/telemetry",agent,sample())
                 navigate("Выдача")
                 p.locator("#checkout-form [name=device]").fill("labwatch: qa-01")
@@ -224,6 +224,11 @@ def main():
                 print("PASS one main reply, two expandable opinions and request count with simulated API",flush=True)
                 expect(p.locator("#nav [data-page=team]")).to_have_count(0)
                 navigate("Настройки")
+                p.locator("#budget-form input").fill("25")
+                p.locator("#budget-form button").click()
+                idle()
+                assert request("/api/state",admin)["ai_limit"]==25
+                print("PASS change of shared API limit",flush=True)
                 for color in ("green","blue","pink"):
                     p.locator("[data-action=theme][data-id="+color+"]").click()
                     expect(p.locator("html")).to_have_attribute("data-theme",color)
@@ -266,7 +271,11 @@ def main():
                 expect(p.locator("#register-form")).to_be_visible()
                 p.locator("#view [data-action=device][data-id=QA-01]").click()
                 expect(p.locator("dialog")).to_contain_text("Управление агентом")
-                close()
+                p.locator("dialog [data-action=remove]").click()
+                expect(p.locator("dialog")).not_to_be_visible()
+                expect(p.locator("#view [data-action=device][data-id=QA-01]")).to_have_count(0)
+                idle()
+                print("PASS revoked device archived by curator",flush=True)
                 p.locator("#logout").click()
                 p.locator("#key").fill(pupil);p.locator("#login-form button").click()
                 expect(p.locator("#page-title")).to_have_text("Мой ноутбук")

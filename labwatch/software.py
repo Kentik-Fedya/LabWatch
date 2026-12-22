@@ -51,7 +51,7 @@ def preview(store,owner,q,selected):
         raise Fault(422,"Выберите конкретный ПК или укажите цель в сообщении, например «на все ПК».")
     with store.tx() as c:
         now=store.clock(); expire(c,now)
-        devices=c.execute("SELECT * FROM devices WHERE kind='real' ORDER BY id").fetchall()
+        devices=c.execute("SELECT * FROM devices WHERE retired_at IS NULL AND kind='real' ORDER BY id").fetchall()
         group=re.fullmatch(r"(?:все|всё|всех|all)(?:\s+(?:пк|ноутбуки|ноутбуках|компьютеры|устройства|компьютерах|машины|pcs))?",target)
         if not group:
             ids=[i.strip().upper() for i in target.split(",")]
@@ -96,6 +96,7 @@ def records(store):
         expire(c,store.clock())
         return [dict(r) for r in c.execute("""SELECT j.id,j.device,j.state,j.changed,p.label,p.owner
             FROM software_jobs j JOIN workplans p ON p.id=j.plan
+            JOIN devices d ON d.id=j.device WHERE d.retired_at IS NULL
             ORDER BY (j.state IN ('waiting','running','manual')) DESC,j.changed DESC LIMIT 500""")]
 
 ID=Annotated[str,Field(pattern=r"^[a-f0-9]{32}$")]

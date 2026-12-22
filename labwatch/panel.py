@@ -39,6 +39,8 @@ class Question(Body):
 class Member(Body):
     username:StaffCode
     role:Literal["curator","student"]
+class Limit(Body):
+    cap:int=Field(ge=0,le=5000,strict=True)
 class Theme(Body):
     theme:Literal["blue","pink","green"]
 
@@ -67,6 +69,11 @@ def routes(app,store,staff,account,actor,settings,surface):
         store.detach(id,actor(user))
         return {"ok":True}
 
+    @app.post("/api/devices/{id}/remove")
+    def remove_device(id:DeviceCode,user:Annotated[dict,Depends(staff)]):
+        store.detach(id,actor(user),remove=True)
+        return {"ok":True}
+
     @app.post("/api/installer")
     def download(b:PairCode,request:Request,user:Annotated[dict,Depends(staff)]):
         if not installer_available(request,surface):
@@ -93,6 +100,11 @@ def routes(app,store,staff,account,actor,settings,surface):
         if store.is_internal_key(key) or key.startswith("LW-"):
             raise Fault(422,"Здесь нужен ключ провайдера ИИ. Ключи LabWatch не подходят.")
         return settings.change(actor(user),from_preset(b.provider,b.model,key),operators=b.operators)
+
+    @app.post("/api/ai/budget")
+    def budget(b:Limit,user:Annotated[dict,Depends(staff)]):
+        if not settings.cipher:raise Fault(403,"Нужна облачная панель")
+        return settings.budget.change(b.cap,actor(user))
 
     @app.post("/api/ai/check")
     def check(user:Annotated[dict,Depends(staff)]):

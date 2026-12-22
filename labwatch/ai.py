@@ -175,6 +175,8 @@ class Advisor:
     def __init__(self, config=None):
         self.config = config
         self.lock = threading.Lock()
+        self.chat_slots = threading.BoundedSemaphore(3)
+        self.budget = None
         self.last_request = float("-inf")
         self.request_day = None
         self.request_count = 0
@@ -211,21 +213,26 @@ class Advisor:
     def _request(self,cfg,fallback,kind="",diagnosis="",metrics=None,custom=None,probe=False,operators=()):
         if not cfg:
             return fallback("Внешний ИИ не подключён.")
-        if not self.lock.acquire(blocking=False):
-            return fallback("ИИ уже обрабатывает запрос.")
+        gate=self.chat_slots if custom is not None else self.lock
+        if not gate.acquire(blocking=False):
+            return fallback("ИИ уже обрабатывает запрос. Попробуйте через несколько секунд.")
         try:
-            now = time.monotonic()
-            day = time.strftime("%Y-%m-%d")
-            if day != self.request_day:
-                self.request_day, self.request_count = day, 0
-            if now - self.last_request < 5:
-                return fallback("Следующий запрос ИИ доступен через несколько секунд.")
             if len(operators)>2:
                 return fallback("Можно выбрать до двух консультантов.")
             cost=1+len(operators)
-            if self.request_count + cost > 30:
-                return fallback("Достигнут лимит 30 запросов ИИ за день в этом процессе.")
-            self.last_request, self.request_count = now, self.request_count+cost
+            if self.budget is not None:
+                reason=self.budget.reserve(cost)
+                if reason:return fallback(reason)
+            else:
+                now=time.monotonic()
+                day=time.strftime("%Y-%m-%d")
+                if day!=self.request_day:
+                    self.request_day,self.request_count=day,0
+                if custom is None and now-self.last_request<5:
+                    return fallback("Следующий запрос ИИ доступен через несколько секунд.")
+                if self.request_count+cost>30:
+                    return fallback("Достигнут лимит 30 запросов ИИ за день в этом процессе.")
+                self.last_request,self.request_count=now,self.request_count+cost
             notes=[]
             if operators:
                 def consult(item):
@@ -244,7 +251,7 @@ class Advisor:
             outcome["calls"]=cost
             return outcome
         finally:
-            self.lock.release()
+            gate.release()
 
     def _call(self,cfg,fallback,kind,diagnosis,metrics,custom,probe):
         headers, payload = build_request(cfg, kind, diagnosis, metrics or {})

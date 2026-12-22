@@ -96,7 +96,7 @@ func run()error{
  if service{return svc.Run(name,monitor{root})}
  if len(os.Args)==1{return interactive()}
  if len(os.Args)==2 && os.Args[1]=="check"{return verifyConnection()}
- if len(os.Args)!=2{return errors.New("Проверка сети: .\\LabWatch-0.8.1.exe check. От имени администратора: .\\LabWatch-0.8.1.exe install | status | apps | remove")}
+ if len(os.Args)!=2{return errors.New("Проверка сети: .\\LabWatch-0.8.2.exe check. От имени администратора: .\\LabWatch-0.8.2.exe install | status | apps | remove")}
  if !windows.GetCurrentProcessToken().IsElevated(){return errors.New("Откройте PowerShell от имени администратора Windows.")}
  m,err:=mgr.Connect();if err!=nil{return err};defer m.Disconnect()
  if os.Args[1]=="install"{return install(m,root)}
@@ -111,7 +111,7 @@ func run()error{
  if os.Args[1]=="status"{
   fmt.Println("LabWatch, служба запущена:",st.State==svc.Running)
   if plainDir(filepath.Join(root,"cache")){
-   if f,e:=os.Stat(filepath.Join(root,"cache","accepted.txt"));e==nil{fmt.Println("Последний подтверждённый замер:",f.ModTime());return nil}
+   if f,e:=os.Stat(filepath.Join(root,"cache","accepted.txt"));e==nil{fmt.Println("Подтверждённый замер (отметка обновляется раз в минуту):",f.ModTime());return nil}
   }
   fmt.Println("Подтверждённых замеров пока нет.")
   return nil
@@ -141,7 +141,10 @@ func main(){
   src,_:=os.Executable()
   base,_:=windows.KnownFolderPath(windows.FOLDERID_ProgramFiles,0)
   if !strings.EqualFold(src,filepath.Join(base,name,"LabWatch.exe")){
-   if prompt("LabWatch","Установить службу диагностики школьного ПК? Она передаёт технические показатели и счётчики системных ошибок в кабинет LabWatch.",0x124)!=6{return}
+   if plainDir(filepath.Join(base,name)) && plainDir(filepath.Join(base,name,"access")){
+    if prompt("LabWatch · Управление","LabWatch уже установлен. Удалить службу и локальный ключ с этого компьютера? «Нет» оставит всё без изменений. Доступ в кабинете отзывается отдельно.",0x134)!=6{return}
+    os.Args=[]string{src,"remove"}
+   }else if prompt("LabWatch","Установить службу диагностики школьного ПК? Она передаёт технические показатели и счётчики системных ошибок в кабинет LabWatch.",0x124)!=6{return}
   }
  }
  if err=run();err!=nil{
@@ -149,5 +152,6 @@ func main(){
   if gui{prompt("LabWatch · Нужна проверка",err.Error(),0x30)}
   os.Exit(1)
  }
+ if gui && elevated && len(os.Args)==2 && os.Args[1]=="remove"{prompt("LabWatch","Служба и локальный ключ удалены. Проверьте отзыв доступа в кабинете.",0x40);return}
  if gui && elevated{prompt("LabWatch","Готово. Проверьте состояние устройства и заявки в кабинете.",0x40)}
 }

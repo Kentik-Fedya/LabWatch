@@ -7,6 +7,7 @@ import time
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from .budget import Budget
 from .ai import AIConfig, Advisor, PRESETS
 from .store import Fault
 
@@ -65,6 +66,8 @@ class ModelSettings:
         self.last_attempt=float("-inf")
         if not master:
             return
+        self.budget=Budget(store)
+        self.advisor.budget=self.budget
         derived=HKDF(algorithm=hashes.SHA256(),length=32,salt=None,
                      info=b"LabWatch model settings v1").derive(master.encode())
         self.cipher=Fernet(base64.urlsafe_b64encode(derived))
@@ -79,20 +82,27 @@ class ModelSettings:
                 saved=from_preset(**payload) if payload else None
                 self.operators=checked_operators(saved,ops) if saved else []
                 self.advisor=Advisor(saved)
+                self.advisor.budget=self.budget
                 self.origin="panel" if saved else "off"
             except (InvalidToken,ValueError,TypeError,Fault):
                 self.origin="locked"
                 self.operators=[]
                 self.advisor=Advisor()
+                self.advisor.budget=self.budget
 
     @property
     def public(self):
-        return self.advisor.public | {"ai_origin":self.origin,"ai_checked_at":self.last_check,
+        return self.advisor.public | (self.budget.state() if self.cipher else {}) | {"ai_origin":self.origin,"ai_checked_at":self.last_check,
                                      "ai_editable":self.cipher is not None,"operators":list(self.operators)}
 
     def startup_check(self,marker):
         """One explicit, durable check per operator-selected marker. Never log response text."""
-        if not marker or self.origin!="env" or not self.cipher: return
+        if not marker or not self.cipher:return
+        live_chat=marker.startswith("chat-")
+        if self.origin!="env" and not live_chat:return
+        if self.origin not in ("env","panel") or not self.advisor.config:
+            print("LabWatch AI check: configuration "+self.origin,flush=True)
+            return
         with self.store.tx() as c:
             c.execute("CREATE TABLE IF NOT EXISTS api_check (id INTEGER PRIMARY KEY, marker TEXT, checked REAL, ok INTEGER)")
             row=c.execute("SELECT marker,checked,ok FROM api_check WHERE id=1").fetchone()
@@ -101,7 +111,11 @@ class ModelSettings:
                 return
             c.execute("INSERT OR REPLACE INTO api_check VALUES (1,?,?,0)",(marker,self.store.clock()))
         models=self.operators if marker.startswith("fleet-") else []
-        result=self.advisor.probe(self.advisor.config,models)
+        if live_chat:
+            print("LabWatch AI chat configuration:",self.origin,"main",self.advisor.config.model,"consultants",len(self.operators),flush=True)
+            result=self.advisor.chat({"question":"Тестовый пример. У ноутбука заряд 15 процентов. Дай короткий совет перед уроком в одном предложении."},self.operators)
+        else:
+            result=self.advisor.probe(self.advisor.config,models)
         for option in result.get("opinions",[]):
             print("LabWatch operator check:",option["model"],"OK" if option["ok"] else option["text"],flush=True)
         stamp=self.store.clock()
@@ -126,6 +140,7 @@ class ModelSettings:
             if disable:
                 self._save(None,actor)
                 self.advisor=Advisor()
+                self.advisor.budget=self.budget
                 self.operators=[]
                 self.origin="off"
                 self.last_check=None
@@ -225,4 +240,6 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
     context["recent_questions"]=[masked(x) for x in history[-3:]]
     if prior_answers:context["recent_answers"]=[masked(x[:800]) for x in prior_answers[-3:]]
     response=advisor.chat(context,operators)
+    if not response.get("ai"):
+        brief["source"]="Сводка LabWatch · ИИ не ответил"
     return brief | response

@@ -15,7 +15,7 @@ type exchange func(context.Context,string,any,any)error
 func(c Config)loop(ctx context.Context,dir string,notices <-chan change,ticks <-chan time.Time,
  post exchange,measure func(string,bool)(map[string]any,error),summary func()map[string]*int)error{
  paused:=true
- var lastLog time.Time
+ var lastLog,lastMarker time.Time
  var pending map[string]any
  var check string
  controlOnly:=false
@@ -72,7 +72,10 @@ func(c Config)loop(ctx context.Context,dir string,notices <-chan change,ticks <-
   if r.Paused{paused=true;check="";immediate=true;continue}
   controlOnly=true
   if withLogs{lastLog=time.Now()}
-  os.WriteFile(filepath.Join(dir,"accepted.txt"),[]byte(time.Now().Format(time.RFC3339)),0600)
+  if lastMarker.IsZero() || time.Since(lastMarker)>=time.Minute || check!="" {
+   now:=time.Now()
+   if os.WriteFile(filepath.Join(dir,"accepted.txt"),[]byte(now.Format(time.RFC3339)),0600)==nil{lastMarker=now}
+  }
   check=""
   if actionID.MatchString(r.Diagnostic){check=r.Diagnostic;immediate=true}
   if r.Job!=nil && actionID.MatchString(r.Job.ID) && len(notices)==0 && ctx.Err()==nil{
