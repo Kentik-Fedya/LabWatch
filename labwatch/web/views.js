@@ -29,7 +29,9 @@ function overview(){
  [['Требуется',config.required,''],['Готовы',r.confirmed,'green'],['Дефицит',r.deficit,r.deficit?'red':'green']].map(([label,n,cl])=>'<div class="val"><span>'+label+'</span><strong class="'+cl+'">'+n+'</strong></div>').join('')+
  '</div>'+btn('readiness-go','Проверить')+'</section>':
  '<section class="first-run">'+ico('devices')+'<div><h2>Подключите первый ноутбук</h2><p>'+(isAdmin()?'Введите ID и кабинет. Скачайте персональный файл для Windows и запустите его на учебном ПК.':'Попросите администратора подключить ноутбук. После первого замера здесь появятся показатели.')+'</p></div></section>';
- return stats()+band+(snap.devices.length?panel('Устройства',tableDevices(snap.devices.slice(0,8)),btn('nav-devices','Все устройства '+ico('right'),'','link-button')):'')+
+ const loans=snap.loans.filter(l=>l.returned==null);
+ const current=loans.length?panel('На руках · '+loans.length,'<div class="panel-body">'+loans.slice(0,6).map(l=>'<div class="account-row"><strong>'+e(l.device_id)+'</strong><span>'+e(l.borrower)+'</span><span>'+dt(l.opened)+' МСК</span></div>').join('')+'</div>','<button class="link-button" data-action="nav" data-page="checkout">Вся история</button>'):'';
+ return stats()+pupilReports()+current+band+(snap.devices.length?panel('Устройства',tableDevices(snap.devices.slice(0,8)),btn('nav-devices','Все устройства '+ico('right'),'','link-button')):'')+
  (snap.devices.length?panel('Активные инциденты',tableInc(active().slice(0,8))):'')
 }
 function stats(){

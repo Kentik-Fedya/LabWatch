@@ -28,14 +28,14 @@ func TestCommandOutputIsSanitizedAndBounded(t *testing.T) {
 	}
 }
 
-func TestRunCommandEchoAndExitCode(t *testing.T) {
-	code, out, reason, truncated := runCommand(context.Background(), "echo labwatch-command-test")
-	if code != 0 || reason != "" || truncated || !strings.Contains(out, "labwatch-command-test") {
-		t.Fatalf("echo failed: code=%d out=%q reason=%q truncated=%v", code, out, reason, truncated)
+func TestOnlyFixedDiagnostics(t *testing.T) {
+	code, out, reason, truncated := runCommand(context.Background(), "Get-Service LabWatchHealth")
+	if code != 0 || reason != "" || truncated || !strings.Contains(out, "LabWatchHealth") {
+		t.Fatalf("service check failed: code=%d out=%q reason=%q truncated=%v", code, out, reason, truncated)
 	}
 	code, _, _, _ = runCommand(context.Background(), "exit 7")
-	if code != 7 {
-		t.Fatalf("expected exit code 7, got %d", code)
+	if code == 0 {
+		t.Fatalf("unknown action accepted, code %d", code)
 	}
 }
 
@@ -55,7 +55,7 @@ func TestWorkerExecutesQueuedCommand(t *testing.T) {
 			if path != "control" {
 				t.Fatalf("unexpected first call %s", path)
 			}
-			r.Command = &Command{ID: commandID, Text: "echo labwatch-command-test"}
+			r.Command = &Command{ID: commandID, Text: "Get-Service LabWatchHealth"}
 		case 2:
 			if path != "command-result" {
 				t.Fatalf("command result not posted: %s", path)
@@ -90,7 +90,7 @@ func TestWorkerExecutesQueuedCommand(t *testing.T) {
 	if err != revoked || len(paths) != 5 {
 		t.Fatalf("worker result %v paths=%v", err, paths)
 	}
-	if !strings.Contains(output, "labwatch-command-test") {
+	if !strings.Contains(output, "LabWatchHealth") {
 		t.Fatalf("missing command output: %q", output)
 	}
 }

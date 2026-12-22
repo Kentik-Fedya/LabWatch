@@ -113,7 +113,7 @@ func healthInfo()(string,*float64){
  shell,err:=powerShellPath();if err!=nil{return healthDisk,healthTemp}
  ctx,cancel:=context.WithTimeout(context.Background(),6*time.Second);defer cancel()
  script:="$ErrorActionPreference='SilentlyContinue'; $h=Get-PhysicalDisk | Select-Object -First 1 -ExpandProperty HealthStatus; if(-not $h){$h='unknown'}; $t=Get-CimInstance -Namespace root/WMI -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1 -ExpandProperty CurrentTemperature; Write-Output ('{0}|{1}' -f $h,$t)"
- cmd:=exec.CommandContext(ctx,shell,"-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-Command",script)
+ cmd:=exec.CommandContext(ctx,shell,"-NoProfile","-NonInteractive","-Command",script)
  out,err:=cmd.Output();if err!=nil||ctx.Err()!=nil{return healthDisk,healthTemp}
  healthDisk,healthTemp=parseHealthOutput(string(out))
  return healthDisk,healthTemp

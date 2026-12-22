@@ -73,7 +73,8 @@ class CommandsAndHealth(unittest.TestCase):
             events = [r["event"] for r in self.store.db.execute("SELECT event FROM audit ORDER BY id")]
         for name in ("command_queued", "command_started", "command_result"):
             self.assertIn(name, events)
-        failed = self.queue("exit 1").json()["id"]
+        self.assertEqual(self.queue("exit 1").status_code,422)
+        failed = self.queue("Get-Date").json()["id"]
         self.control()
         self.assertEqual(self.result(failed, 7, "bad").json()["status"], "failed")
         row = self.client.get("/api/devices/QA-01/commands", headers=self.admin).json()["commands"][0]
@@ -179,7 +180,8 @@ class CommandsAndHealth(unittest.TestCase):
             payload = json.loads(conn.return_value.request.call_args.args[2])
         text = str(payload)
         self.assertIn("recent_commands", text)
-        self.assertIn("ok ", text)
+        self.assertNotIn("ok ", text)
+        self.assertNotIn("Get-Service",text)
         self.assertNotIn(key, text)
         local = self.client.post("/api/assistant", json={
             "text": "что вернула команда?", "device_id": "QA-01"}, headers=self.admin).json()

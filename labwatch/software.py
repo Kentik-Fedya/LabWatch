@@ -12,6 +12,12 @@ PACKAGES={
     "git":("Git",("git","гит")),
     "vlc":("VLC",("vlc","vlc media player")),
 }
+CODES=set(PACKAGES)|{"upgrade-"+key for key in PACKAGES}
+
+def supports_upgrade(d):
+    try:return tuple(map(int,(d["agent_version"] or "").split(".")))>=(0,8,5)
+    except ValueError:return False
+
 def init(c):
     c.executescript("""
       CREATE TABLE IF NOT EXISTS workplans(
@@ -35,18 +41,24 @@ def installing(c,device):
 
 def eligible(c,d,store):
     return bool(d and d["kind"]=="real" and d["token_hash"] and not d["paused"]
-                and not store._loan(c,d["id"]) and not store._job(c,d["id"]) and not installing(c,d["id"]))
+                and not store._command_active(c,d["id"]) and not store._loan(c,d["id"]) and not store._job(c,d["id"]) and not installing(c,d["id"]))
 
 def preview(store,owner,q,selected):
-    match=re.fullmatch(r"(?i)(?:пожалуйста,?\s+)?(?:установи(?:ть|те)?|поставь(?:те)?|скачай(?:те)?|install)\s+(.+?)\s*[.!?]?",q.strip())
+    match=re.fullmatch(r"(?i)(?:пожалуйста,?\s+)?(установи(?:ть|те)?|поставь(?:те)?|скачай(?:те)?|install|обнови(?:ть|те)?|upgrade|update)\s+(.+?)\s*[.!?]?",q.strip())
     if not match:return None
-    chunks=re.split(r"(?i)\s+(?:на|в|всем|on)\s+",match.group(1),maxsplit=1)
+    chunks=re.split(r"(?i)\s+(?:на|в|всем|on)\s+",match.group(2),maxsplit=1)
     raw=chunks[0].strip(' «»"')
     if not re.fullmatch(r"[\w .+#-]{1,60}",raw) or raw.startswith(("-", ".")):
         raise Fault(422,"Укажите только название программы и цель. Например, «Установи VS Code на PC-01».")
     key=next((k for k,(_,aliases) in PACKAGES.items() if raw.casefold() in aliases),"manual")
     label=PACKAGES[key][0] if key in PACKAGES else raw
+    upgrade=match.group(1).casefold().startswith(("обнов","up"))
+    if upgrade:
+        label="Обновление · "+label
+        if key!="manual":key="upgrade-"+key
     target=chunks[1].strip().casefold() if len(chunks)>1 else (selected or "").casefold()
+    if selected and target!=selected.casefold():
+        raise Fault(409,"Команда относится к другой группе или ПК. Сначала смените выбор в чате.")
     if not target:
         raise Fault(422,"Выберите конкретный ПК или укажите цель в сообщении, например «на все ПК».")
     with store.tx() as c:
@@ -64,8 +76,8 @@ def preview(store,owner,q,selected):
         if not devices:raise Fault(409,"В выбранной группе нет зарегистрированных ПК.")
         allowed=[];excluded=[]
         for d in devices:
-            (allowed if eligible(c,d,store) else excluded).append(d["id"])
-        if not allowed:raise Fault(409,"Нет доступных устройств. Выданные, отключённые, занятые и приостановленные ПК исключены.")
+            (allowed if eligible(c,d,store) and (not upgrade or key=="manual" or supports_upgrade(d)) else excluded).append(d["id"])
+        if not allowed:raise Fault(409,"Нет доступных устройств. Для обновлений нужен агент 0.8.5+. Выданные, отключённые, занятые и приостановленные ПК исключены.")
         if c.execute("SELECT COUNT(*) FROM workplans WHERE owner=? AND confirmed=0",(owner,)).fetchone()[0]>=30:
             raise Fault(429,"Слишком много черновиков. Повторите через пять минут.")
         pid=uuid.uuid4().hex
@@ -82,7 +94,7 @@ def confirm(store,owner,pid):
         if not isinstance(names,dict) or not names:raise Fault(409,"Подготовьте новый план")
         for name,binding in names.items():
             d=store._device(c,name)
-            if not eligible(c,d,store) or d["token_hash"]!=binding or c.execute("SELECT 1 FROM software_jobs j JOIN workplans p ON p.id=j.plan WHERE j.device=? AND p.label=? AND j.state IN ('waiting','manual','running')",(name,p["label"])).fetchone():
+            if not eligible(c,d,store) or (p["code"].startswith("upgrade-") and not supports_upgrade(d)) or d["token_hash"]!=binding or c.execute("SELECT 1 FROM software_jobs j JOIN workplans p ON p.id=j.plan WHERE j.device=? AND p.label=? AND j.state IN ('waiting','manual','running')",(name,p["label"])).fetchone():
                 raise Fault(409,"Состояние "+name+" изменилось или заявка уже существует. Проверьте список.")
             # Requests for a non-catalog product never leave the web dashboard.
             mode="manual" if p["code"]=="manual" else "waiting"
@@ -139,7 +151,7 @@ def routes(app,store,staff,agent_token):
             if not eligible(c,d,store):return {"items":[]}
             return {"items":[dict(r) for r in c.execute("""SELECT j.id,p.code FROM software_jobs j
                  JOIN workplans p ON p.id=j.plan WHERE j.device=? AND j.binding=? AND j.state='waiting'
-                 ORDER BY j.changed LIMIT 10""",(id,d["token_hash"])) if r["code"] in PACKAGES]}
+                 ORDER BY j.changed LIMIT 10""",(id,d["token_hash"])) if r["code"] in CODES and (not r["code"].startswith("upgrade-") or supports_upgrade(d))]}
 
     @app.post("/api/agent/{id}/apps-result")
     def report(id:Device,b:Result,token:str=Depends(agent_token)):
@@ -148,9 +160,9 @@ def routes(app,store,staff,agent_token):
             expire(c,store.clock())
             d=store._device(c,id)
             row=c.execute("SELECT j.*,p.code FROM software_jobs j JOIN workplans p ON j.plan=p.id WHERE j.id=? AND j.device=? AND j.binding=?",(b.id,id,d["token_hash"])).fetchone()
-            if not row or row["code"] not in PACKAGES:raise Fault(404,"Заявка не найдена")
+            if not row or row["code"] not in CODES:raise Fault(404,"Заявка не найдена")
             if b.status in ("start","declined"):
-                if row["state"]!="waiting" or not eligible(c,d,store):raise Fault(409,"Заявка недоступна")
+                if row["state"]!="waiting" or not eligible(c,d,store) or (row["code"].startswith("upgrade-") and not supports_upgrade(d)):raise Fault(409,"Заявка недоступна")
             elif row["state"]!="running":raise Fault(409,"Установка ещё не началась или уже закрыта")
             state="running" if b.status=="start" else b.status
             c.execute("UPDATE software_jobs SET state=?,changed=? WHERE id=?",(state,store.clock(),b.id))

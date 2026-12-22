@@ -1,3 +1,11 @@
+# LabWatch 0.8.5
+
+[Актуальная инструкция по выдаче, возврату и диагностике](LABWATCH_085_RU.md)
+
+Вместо произвольных команд доступны проверки службы и времени на ПК.
+
+## Архив инструкций к предыдущим версиям
+
 # LabWatch 0.8.4
 
 [Открыть кабинет](https://labwatch-production.up.railway.app/) · [Windows](windows/README_WINDOWS.md) · [Railway](RAILWAY.md) · [Доступ и данные](SECURITY.md) · [Проверки](TEST_REPORT.md)

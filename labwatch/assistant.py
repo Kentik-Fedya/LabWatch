@@ -236,10 +236,7 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
             local.append(info["text"].split("\n\nВнешний ИИ")[0])
         if recent_commands:
             latest=recent_commands[0]
-            scrub=lambda t: SECRET.sub("[скрыто]",str(t or ""))
-            local.append(f"Последняя команда: {latest['status']}"+(f", код {latest['exit_code']}" if latest.get("exit_code") is not None else "")+
-                         ((" — "+scrub(latest["output"])[:800]) if latest.get("output") else "")+
-                         ((" Ошибка: "+scrub(latest["error"])) if latest.get("error") else ""))
+            local.append(f"Последняя команда: {latest['status']}"+(f", код {latest['exit_code']}" if latest.get("exit_code") is not None else ""))
     else:
         local.append(f'Готовы {counts["ready"]} из {counts["total"]}. Выдано {counts["issued"]}. Открытых инцидентов {counts["incidents"]}.')
         if not counts["total"]:
@@ -251,7 +248,7 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
             context["issues"]=[i["kind"] for i in current[:20]]
             local.extend(i["device_id"]+" — "+i["title"]+"." for i in current[:5])
     if re.search(r"выда|верну|возвра|взят",question.lower()):
-        local.append("Откройте «Выдача», выберите ноутбук и введите код ученика. Для возврата нажмите «Вернуть» в списке активных выдач.")
+        local.append("Ученик открывает QR на ноутбуке и нажимает «Взять ноутбук». В конце работы нажимает «Сдать». История доступна на карточке «Выданы».")
     if "готов" in question.lower():
         local.append("В разделе «Готовность» выберите кабинет, количество и минимальный заряд.")
     brief={"text":"\n".join(local),"ai":False,"source":"Сводка LabWatch",
@@ -275,10 +272,7 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
         # model may restate, not instructions it may extend.
         context["recent_actions"]=[{"source":a["source"],"text":masked(a["text"][:600],False)} for a in recent_actions[-3:]]
     if recent_commands:
-        safe=lambda t: masked(SECRET.sub("[скрыто]",str(t or "")),False)
-        context["recent_commands"]=[{"status":c["status"],"exit_code":c.get("exit_code"),
-            "command":safe(c.get("command","")[:400]),"output":safe((c.get("output") or "")[:1500]),
-            "error":safe((c.get("error") or "")[:200])} for c in recent_commands[:3]]
+        context["recent_commands"]=[{"status":c["status"],"exit_code":c.get("exit_code")} for c in recent_commands[:3]]
     response=advisor.chat(context,operators)
     if not response.get("ai"):
         brief["source"]="Сводка LabWatch · ИИ не ответил"

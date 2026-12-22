@@ -1,6 +1,8 @@
 package main
 
 import (
+ "context"
+ "time"
 	"bytes"
 	"math"
 	"strconv"
@@ -93,4 +95,16 @@ func parseHealthOutput(raw string) (string, *float64) {
 		}
 	}
 	return health, temp
+}
+
+// Legacy labels select two built-in checks. No shell is invoked.
+func runCommand(ctx context.Context, check string) (int,string,string,bool) {
+ if ctx.Err()!=nil{return 1,"","Проверка отменена",false}
+ switch check {
+ case "Get-Service LabWatchHealth":
+  return 0,"LabWatchHealth: running, v"+version,"",false
+ case "Get-Date":
+  return 0,time.Now().Format(time.RFC3339),"",false
+ }
+ return 1,"","Неизвестная проверка",false
 }

@@ -160,3 +160,16 @@ button[data-page="assistant"]::before{top:-14px}
  .chat-layout .main{padding-block:6px}.chat-layout .topbar{margin-bottom:4px;min-height:28px}
  .chat-layout textarea{min-height:38px!important;height:38px!important}
 }
+
+.learner{max-width:620px;margin:clamp(16px,7vh,80px) auto}
+.learner .panel{padding:clamp(20px,4vw,36px);display:grid;gap:20px}
+.learner h2{font-size:clamp(25px,5vw,36px);margin:0;overflow-wrap:anywhere;letter-spacing:-.03em}
+.learner .panel>.ico{width:48px;height:48px;color:var(--accent)}
+.learner button,.pupil-note button{min-height:44px}
+.learner p,.pupil-note p{line-height:1.55;overflow-wrap:anywhere}
+.learner summary{cursor:pointer;padding:12px 0}
+#take-camera{width:100%;max-height:58vh;border-radius:16px}
+.pupil-note+.pupil-note{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
+.pupil-note p{white-space:pre-wrap;margin:10px 0}
+#problem-form textarea{width:100%;resize:vertical;font:inherit;padding:12px;border:1px solid var(--line);border-radius:12px}
+@media(max-width:550px){.learner .actions button,.pupil-note button{width:100%}.learner .actions,.pupil-note .actions{flex-wrap:wrap}}

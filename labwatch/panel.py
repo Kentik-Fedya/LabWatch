@@ -161,7 +161,14 @@ def routes(app,store,staff,account,actor,settings,surface):
         command=re.fullmatch(r"(?i)(проверь|проверить|покажи ошибки|статус|/check|/status)(?:\s+([a-z0-9][a-z0-9_-]{0,31}))?\s*[.!?]?",q)
         plan=software.preview(store,owner,q,b.device_id)
         group=re.fullmatch(r"(?i)(?:проверь|проверить|/check)\s+(?:все(?:\s+(?:пк|ноутбуки|компьютеры|устройства))?|кабинет\s+([\w .-]{1,80}?))\s*[.!?]?",q)
-        if group:
+        fix=re.fullmatch(r"(?i)(?:почини|исправь|восстанови)(?: кеш| кэш| ошибки)?(?: на)?(?: ([a-z0-9][a-z0-9_-]{0,31}))?[.!?]?",q)
+        if fix:
+            device=(fix.group(1) or b.device_id or "").upper()
+            if not device or (b.device_id and b.device_id!=device):raise Fault(409,"Укажите один ноутбук для проверки.")
+            reply=assistant_reply(settings.advisor,store.snapshot(),device,q,False,[])
+            reply["device"]=device
+            reply["text"]+="\nИзменений нет. Доступное восстановление требует вашего подтверждения."
+        elif group:
             if b.device_id:
                 raise Fault(409,"Для групповой проверки выберите «Все ПК» над сообщениями.")
             batch=store.check_group(actor(user),group.group(1))
@@ -183,7 +190,7 @@ def routes(app,store,staff,account,actor,settings,surface):
         elif plan:
             reply={"text":"Проверьте программу и список ПК. Заявка появится после подтверждения. "+
                     ("Программа вне каталога. Установку выполняет IT вручную." if plan["manual"] else
-                     "На каждом ноутбуке установку через WinGet подтверждает администратор Windows."),
+                     "Администратор Windows открывает установленный LabWatch.exe на ноутбуке и подтверждает действие WinGet."),
                    "source":"План установки","ai":False,"plan":plan}
         else:
             recent_commands=store.commands(b.device_id,limit=3) if b.device_id else ()

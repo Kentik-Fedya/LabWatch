@@ -27,6 +27,7 @@ def digest(s): return hashlib.sha256(s.encode()).hexdigest()
 def version_tuple(value):
  try: return tuple(int(x) for x in str(value or "").split(".")[:3])
  except ValueError: return (0,0,0)
+CHECKS=("Get-Service LabWatchHealth","Get-Date")
 class Store:
  def __init__(self,path,clock=time.time):
   self.clock=clock; self.lock=threading.RLock()
@@ -62,6 +63,15 @@ class Store:
     borrower TEXT NOT NULL, opened REAL NOT NULL, returned REAL
    );
    CREATE UNIQUE INDEX IF NOT EXISTS open_loan ON loans(device_id) WHERE returned IS NULL;
+   CREATE INDEX IF NOT EXISTS learner_open ON loans(borrower) WHERE returned IS NULL;
+   CREATE INDEX IF NOT EXISTS loan_history ON loans(opened DESC,id DESC) WHERE returned IS NOT NULL;
+   CREATE TABLE IF NOT EXISTS stickers(device_id TEXT PRIMARY KEY REFERENCES devices(id),code TEXT UNIQUE NOT NULL);
+   CREATE TRIGGER IF NOT EXISTS forget_sticker AFTER UPDATE OF retired_at ON devices
+    WHEN NEW.retired_at IS NOT NULL BEGIN DELETE FROM stickers WHERE device_id=NEW.id; END;
+   CREATE TABLE IF NOT EXISTS pupil_reports(id INTEGER PRIMARY KEY,loan_id INTEGER NOT NULL REFERENCES loans(id),
+    text TEXT NOT NULL,created REAL NOT NULL,closed REAL);
+   CREATE INDEX IF NOT EXISTS reports_by_loan ON pupil_reports(loan_id,closed);
+   CREATE INDEX IF NOT EXISTS pending_reports ON pupil_reports(created DESC) WHERE closed IS NULL;
    CREATE TABLE IF NOT EXISTS incidents(
     id INTEGER PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id), kind TEXT NOT NULL,
     opened REAL NOT NULL, updated REAL NOT NULL,resolved REAL,
@@ -190,7 +200,7 @@ class Store:
    if d["diagnostic_id"] and now-d["diagnostic_at"]<60:
     result["diagnostic_id"]=d["diagnostic_id"]
    cmd=c.execute("SELECT * FROM commands WHERE device_id=? AND status='queued' ORDER BY created,id LIMIT 1",(id,)).fetchone()
-   if cmd:
+   if cmd and cmd["command"] in CHECKS:
     c.execute("UPDATE commands SET status='running',updated=? WHERE id=?",(now,cmd["id"]))
     self._log(c,"agent","command_started",id,cmd["id"])
     result["command"]={"id":cmd["id"],"text":cmd["command"]}
@@ -240,6 +250,10 @@ class Store:
   if d["kind"]!="real" or self._job(c,id) or self._loan(c,id) or software.installing(c,id):
    raise Fault(409,"Сначала завершите выдачу, исправление или установку на ПК.")
   now=self.clock()
+  if remove:
+   archived=c.execute("""UPDATE pupil_reports SET closed=? WHERE closed IS NULL
+     AND loan_id IN (SELECT id FROM loans WHERE device_id=?)""",(now,id)).rowcount
+   if archived:self._log(c,actor,"reports_archived",id,str(archived))
   c.execute("UPDATE software_jobs SET state='cancelled',changed=?,binding=NULL WHERE device=? AND state IN ('waiting','manual')",(now,id))
   c.execute("UPDATE commands SET status='cancelled',updated=?,finished=?,error='Доступ агента отозван' WHERE device_id=? AND status IN ('queued','running')",(now,now,id))
   c.execute("DELETE FROM enrollment WHERE device_id=?",(id,))
@@ -276,7 +290,9 @@ class Store:
    if d["paused"]:raise Fault(409,"Сбор приостановлен: сначала возобновите агент")
    if not self._fresh(d,now):raise Fault(409,"Нужна свежая связь с ПК. Проверьте питание и сеть.")
    if version_tuple(d["agent_version"])<COMMAND_MIN_VERSION:raise Fault(409,"Обновите агента до версии 0.8.4 или новее.")
+   if self._loan(c,id) or self._job(c,id) or software.installing(c,id):raise Fault(409,"Ноутбук занят")
    if self._command_active(c,id):raise Fault(409,"Предыдущая команда ещё выполняется")
+   if text not in CHECKS:raise Fault(422,"Доступны только проверка службы и времени ПК")
    cid=uuid.uuid4().hex
    c.execute("INSERT INTO commands(id,device_id,actor,command,status,created,updated) VALUES(?,?,?,?, 'queued',?,?)",(cid,id,actor,text,now,now))
    self._log(c,actor,"command_queued",id,cid+" · "+str(len(text))+" символов")
@@ -510,7 +526,7 @@ class Store:
    if i["kind"]!="cache" or i["human"]:raise Fault(409,"Исправление не разрешено, нужна ручная проверка")
    if not self._fresh(d) or not d["enabled"]:raise Fault(409,"Агент не готов к согласованному исправлению")
    if self._loan(c,d["id"]):raise Fault(409,"Ноутбук выдан: сначала верните его")
-   if self._job(c,d["id"]) or software.installing(c,d["id"]):raise Fault(409,"Уже есть активная задача")
+   if self._command_active(c,d["id"]) or self._job(c,d["id"]) or software.installing(c,d["id"]):raise Fault(409,"Уже есть активная задача")
    j=uuid.uuid4().hex; now=self.clock()
    c.execute("INSERT INTO jobs(id,incident_id,device_id,action,status,created,deadline,updated) VALUES(?,?,?,?,?,?,?,?)",(j,inc_id,d["id"],ACTION,"queued",now,now+JOB_TTL,now))
    self._log(c,actor,"recovery_approved",d["id"],ACTION)
@@ -531,18 +547,21 @@ class Store:
    if self._loan(c,id):raise Fault(409,"Ноутбук уже выдан")
    if self._job(c,id):raise Fault(409,"Выполняется исправление")
    if software.installing(c,id):raise Fault(409,"Идёт установка приложения")
+   if self._command_active(c,id):raise Fault(409,"Выполняется команда")
    reason=self._readiness_reason(c,d)
    if reason and not manual_confirmed:raise Fault(409,"Выдача не подтверждена: "+reason+". Если ноутбук фактически выдан, отметьте ручную проверку.")
    c.execute("INSERT INTO loans(device_id,borrower,opened) VALUES(?,?,?)",(id,borrower,self.clock()))
    self._log(c,actor,"checkout_manual" if reason else "checkout",id,"Ручная проверка; "+reason if reason else "Выдача по коду")
- def return_device(self,id,actor="admin"):
+ def return_device(self,id,actor="admin",loan_id=None):
   with self.tx() as c:
    self._device(c,id); loan=self._loan(c,id)
-   if not loan:raise Fault(409,"Активная выдача не найдена")
+   if not loan or (loan_id is not None and loan_id!=loan["id"]):raise Fault(409,"Выдача изменилась. Обновите список.")
    c.execute("UPDATE loans SET returned=? WHERE id=?",(self.clock(),loan["id"]))
    self._log(c,actor,"return",id,"Возврат по коду")
- def _readiness_reason(self,c,d):
-  if self._loan(c,d["id"]):return "Ноутбук уже выдан"
+ def _readiness_reason(self,c,d,loan_checked=False):
+  if not loan_checked and self._loan(c,d["id"]):return "Ноутбук уже выдан"
+  if self._command_active(c,d["id"]):return "Выполняется команда"
+  if c.execute("SELECT 1 FROM loans l JOIN pupil_reports r ON r.loan_id=l.id WHERE l.device_id=? AND r.closed IS NULL LIMIT 1",(d["id"],)).fetchone():return "Ученик сообщил о проблеме"
   if d["paused"]:return "Мониторинг приостановлен администратором"
   if software.installing(c,d["id"]):return "Идёт установка приложения"
   if self._job(c,d["id"]):return "Выполняется согласованное исправление"
@@ -559,16 +578,17 @@ class Store:
   active=c.execute("SELECT kind FROM incidents WHERE device_id=? AND resolved IS NULL AND kind!='windows' ORDER BY opened,id",(d["id"],)).fetchall()
   if active:return "; ".join(KINDS[x["kind"]][0] for x in active)
   return None
- def _state(self,c,d):
+ def _state(self,d,loan,reason):
   if d["paused"]:return "paused"
   power=self._power_state(d)
   if power:return power
   if d["last_seen"] is None and d["power_at"] is None:return "unknown"
   if not self._fresh(d):return "offline"
-  if self._loan(c,d["id"]):return "issued"
-  return "attention" if self._readiness_reason(c,d) else "ready"
+  if loan:return "issued"
+  return "attention" if reason else "ready"
  def _public(self,c,d):
-  state=self._state(c,d); fresh=self._fresh(d); loan=self._loan(c,d["id"])
+  loan=self._loan(c,d["id"]); reason=self._readiness_reason(c,d,loan_checked=True) if not loan else "Ноутбук уже выдан"
+  state=self._state(d,loan,reason); fresh=self._fresh(d)
   return {k:d[k] for k in ("id","label","room","kind","last_seen")} | {
    "paused":bool(d["paused"]),"control_at":d["control_at"],"paired_at":d["paired_at"],
    "pair_pending":bool(c.execute("SELECT 1 FROM enrollment WHERE device_id=? AND expires>?",(d["id"],self.clock())).fetchone()),
@@ -580,7 +600,7 @@ class Store:
    "connected":bool(d["token_hash"]),"system_events":json.loads(d["system_events"]) if d["system_events"] else None,
    "checking":bool(d["diagnostic_id"] and self.clock()-d["diagnostic_at"]<60),
    "check_timeout":bool(d["diagnostic_id"] and self.clock()-d["diagnostic_at"]>=60),
-   "state":state,"fresh":fresh,"issued":bool(loan),"readiness_reason":self._readiness_reason(c,d),"power_hint":d["power_hint"],"power_at":d["power_at"],
+   "state":state,"fresh":fresh,"issued":bool(loan),"readiness_reason":reason,"power_hint":d["power_hint"],"power_at":d["power_at"],
    "last_battery":d["battery"] if d["last_seen"] is not None else None,
    "last_charging":bool(d["charging"]) if d["last_seen"] is not None and d["charging"] is not None else None,"cpu":d["cpu"] if fresh else None,
    "ram":d["ram"] if fresh else None,"disk":d["disk"] if fresh else None,"battery":d["battery"] if fresh else None,
@@ -591,14 +611,16 @@ class Store:
   j=c.execute("SELECT * FROM jobs WHERE incident_id=? ORDER BY created DESC LIMIT 1",(i["id"],)).fetchone()
   return dict(i)|{"title":KINDS[i["kind"]][0],"diagnosis":KINDS[i["kind"]][1],"room":d["room"],"device_kind":d["kind"],
    "proposed_action":"Пересоздать только собственный служебный кеш LabWatch" if i["kind"]=="cache" else None,
-   "can_approve":i["resolved"] is None and not i["human"] and i["kind"]=="cache" and self._fresh(d) and bool(d["enabled"]) and not self._loan(c,d["id"]) and not self._job(c,d["id"]) and not software.installing(c,d["id"]),
+   "can_approve":i["resolved"] is None and not i["human"] and i["kind"]=="cache" and self._fresh(d) and bool(d["enabled"]) and not self._loan(c,d["id"]) and not self._command_active(c,d["id"]) and not self._job(c,d["id"]) and not software.installing(c,d["id"]),
    "job":dict(j) if j else None}
  def snapshot(self):
   with self.tx() as c:
    self._expire(c)
-   for d in c.execute("SELECT * FROM devices WHERE retired_at IS NULL").fetchall():
-    if self._missing(d): self._open(c,d["id"],"offline")
-   dev=[self._public(c,d) for d in c.execute("SELECT * FROM devices WHERE retired_at IS NULL ORDER BY id")]
+   devices=c.execute("SELECT * FROM devices WHERE retired_at IS NULL ORDER BY id").fetchall()
+   offline={r[0] for r in c.execute("SELECT device_id FROM incidents WHERE kind='offline' AND resolved IS NULL")}
+   for d in devices:
+    if d["id"] not in offline and self._missing(d):self._open(c,d["id"],"offline")
+   dev=[self._public(c,d) for d in devices]
    inc=[self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents WHERE device_id IN (SELECT id FROM devices WHERE retired_at IS NULL) AND resolved IS NULL ORDER BY opened DESC,id DESC")]
    inc += [self._inc_public(c,i) for i in c.execute("SELECT * FROM incidents WHERE device_id IN (SELECT id FROM devices WHERE retired_at IS NULL) AND resolved IS NOT NULL ORDER BY opened DESC,id DESC LIMIT 300")]
    loans=[dict(l) for l in c.execute("SELECT * FROM loans WHERE returned IS NULL ORDER BY opened DESC,id DESC")]
@@ -667,7 +689,10 @@ class Store:
         self._result(c,d["id"],job["id"],True,"Симуляция: кеш восстановлен")
         self._ingest(c,d["id"],self._sim_sample(d["id"],"normal"),False);continue
       self._ingest(c,d["id"],self._sim_sample(d["id"],d["sim_mode"]),False)
-   for d in c.execute("SELECT * FROM devices WHERE retired_at IS NULL").fetchall():
+   missing=c.execute("""SELECT id,last_seen,paused,power_at,power_hint FROM devices d
+    WHERE retired_at IS NULL AND paused=0 AND NOT EXISTS
+    (SELECT 1 FROM incidents i WHERE i.device_id=d.id AND i.kind='offline' AND i.resolved IS NULL)""").fetchall()
+   for d in missing:
     if self._missing(d):self._open(c,d["id"],"offline")
  def prune(self):
   now=self.clock()

@@ -49,17 +49,19 @@ func localApps(root string)error{
  path,err:=localWinget();if err!=nil{return err}
  for _,t:=range queue.Items{
   app,ok:=t.lookup();if !ok{continue}
-  msg:=fmt.Sprintf("%s · %s\nПакет %s из источника winget.\n\nДа — открыть установку. Нет — отклонить заявку. Отмена — выйти без изменений.",c.Device,app.Display,app.ID)
-  decision:=prompt("LabWatch · Установка для всех пользователей",msg,0x123)
+  args,valid:=t.arguments();if !valid{continue}
+  action:="Установка";if args[0]=="upgrade"{action="Обновление"}
+  msg:=fmt.Sprintf("%s · %s · %s\nПакет %s из источника winget.\n\nДа — продолжить. Нет — отклонить заявку. Отмена — выйти без изменений.",c.Device,action,app.Display,app.ID)
+  decision:=prompt("LabWatch · "+action+" для всех пользователей",msg,0x123)
   report:=func(state string)error{return c.post(ctx,"apps-result",map[string]string{"id":t.ID,"status":state},&Reply{})}
   if decision==7{if err=report("declined");err!=nil{return err};continue}
   if decision!=6{return nil}
   if err=report("start");err!=nil{return err}
-  cmd:=exec.Command(path,"install","--id",app.ID,"--exact","--source","winget","--scope","machine","--interactive","--no-upgrade")
+  cmd:=exec.Command(path,args...)
   cmd.Dir=filepath.Dir(path)
   cmd.Stdin,cmd.Stdout,cmd.Stderr=os.Stdin,os.Stdout,os.Stderr
   status:="finished"
-  if err=cmd.Run();err!=nil{status="failed";fmt.Println("WinGet не подтвердил установку:",app.Display,err)}
+  if err=cmd.Run();err!=nil{status="failed";fmt.Println("WinGet не подтвердил результат:",app.Display,err)}
   if err=report(status);err!=nil{return errors.New("Результат не отправлен. Проверьте установку вручную.")}
  }
  return nil

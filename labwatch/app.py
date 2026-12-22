@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 from .store import Store, Fault, digest
-from . import portal,software
+from . import portal,software,lending,panel
 from .assistant import ModelSettings
 from .panel import routes,installer_available
 from fastapi.exceptions import RequestValidationError
@@ -97,7 +97,9 @@ class Checkout(Body):
  manual_confirmed: Annotated[bool,Field(strict=True)] = False
  device_id:DeviceID
  borrower:Annotated[str,Field(min_length=1,max_length=32,pattern=r"^[A-Za-z0-9_-]+$")]
-class Return(Body):device_id:DeviceID
+class Return(Body):
+ device_id:DeviceID
+ loan_id:int|None=Field(default=None,gt=0,strict=True)
 class Readiness(Body):
  room:str=Field(min_length=1,max_length=80)
  required:int=Field(ge=1,le=200)
@@ -178,6 +180,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  def agent_token(authorization:Annotated[str|None,Header()]=None):return bearer(authorization)
  routes(app,store,staff,account,actor,settings,surface)
  software.routes(app,store,staff,agent_token)
+ lending.routes(app,store,account,staff,actor)
  @app.get("/")
  def index():return FileResponse(WEB/"index.html")
  @app.get("/health")
@@ -187,7 +190,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   common={"version":__version__,"staff":identity,"theme":portal.theme(store,identity)}
   if identity["role"]=="student":
    return common|{"loans":portal.student_view(store,identity)}
-  return store.snapshot()|common|{"demo":demo,"installer":installer_available(request,surface)}|settings.public
+  return store.snapshot()|common|{"reports":lending.reports(store),"demo":demo,"installer":installer_available(request,surface)}|settings.public
  @app.post("/api/devices")
  def register(b:Registration,identity:Annotated[dict,Depends(staff)]):
   label=b.label.strip();room=b.room.strip()
@@ -213,7 +216,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   store.checkout(b.device_id,b.borrower,actor(identity),manual_confirmed=b.manual_confirmed);return {"ok":True}
  @app.post("/api/return")
  def ret(b:Return,identity:Annotated[dict,Depends(staff)]):
-  store.return_device(b.device_id,actor(identity));return {"ok":True}
+  store.return_device(b.device_id,actor(identity),b.loan_id);return {"ok":True}
  @app.post("/api/readiness",dependencies=[Depends(staff)])
  def ready(b:Readiness):return store.readiness(b.room,b.required,b.battery)
  @app.post("/api/incidents/{id}/approve")
@@ -234,13 +237,13 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   if not demo:raise HTTPException(403,"Тестовый стенд отключён")
   store.set_sim(b.device_id,b.mode,actor(identity));return {"ok":True}
  @app.get("/api/label/{id}",dependencies=[Depends(staff)])
- def label(id:DeviceID):
-  if not any(d["id"]==id for d in store.snapshot()["devices"]):raise HTTPException(404,"Устройство не найдено")
+ def label(id:DeviceID,request:Request):
+  code=lending.sticker(store,id)
   from reportlab.graphics.barcode.qr import QrCodeWidget
   from reportlab.graphics.shapes import Drawing
   from reportlab.graphics import renderSVG
-  # Only an opaque device ID, never credentials or learner data.
-  qr=QrCodeWidget("LABWATCH:"+id)
+  origin=panel.ORIGIN if surface=="cloud" and request.url.hostname not in ("127.0.0.1","localhost") else str(request.base_url).rstrip("/")
+  qr=QrCodeWidget(origin+"/#take="+code)
   x0,y0,x1,y1=qr.getBounds();size=200
   d=Drawing(size,size,transform=[size/(x1-x0),0,0,size/(y1-y0),-x0*size/(x1-x0),-y0*size/(y1-y0)])
   d.add(qr);body=renderSVG.drawToString(d)

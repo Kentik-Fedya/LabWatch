@@ -6,12 +6,13 @@
 <meta name="theme-color" content="#f4f7fb">
 <title>LabWatch — школьная техника</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/style.css?v=084">
-<script defer src="/static/views.js?v=084"></script>
-<script defer src="/static/workspace.js?v=084"></script>
-<link rel="stylesheet" href="/static/portal.css?v=084">
-<script defer src="/static/portal.js?v=084"></script>
-<script defer src="/static/app.js?v=084"></script>
+<link rel="stylesheet" href="/static/style.css?v=085">
+<script defer src="/static/views.js?v=085"></script>
+<script defer src="/static/workspace.js?v=085"></script>
+<link rel="stylesheet" href="/static/portal.css?v=085">
+<script defer src="/static/portal.js?v=085"></script>
+<script defer src="/static/lending.js?v=085"></script>
+<script defer src="/static/app.js?v=085"></script>
 </head>
 <body>
 <div id="login" class="login-view">
@@ -24,7 +25,7 @@
    <button class="primary" type="submit">Войти</button>
    <div id="login-error" class="form-error" role="alert"></div>
   </form>
-  <details><summary>Где взять ключ?</summary><p>Личный ключ выдаёт куратор. Первый ключ школы хранится в Railway → Variables → <code>LABWATCH_ADMIN_KEY</code>.</p><p>Подключайте учебный ПК через установщик. Не вводите ключ куратора в установщик.</p></details>
+  <details><summary>Где взять ключ?</summary><p>Попросите личный ключ у куратора школы.</p></details>
  </div>
 </div>
 <div class="shell hidden" id="shell">
@@ -42,7 +43,7 @@
   </header>
   <div id="error" class="error-box hidden" role="alert"></div><div id="toast" class="toast hidden" role="status"></div>
   <div id="view"></div>
-  <footer><span id="last-refresh"></span><span id="ai-side"></span><span>LabWatch 0.8.4</span></footer>
+  <footer><span id="last-refresh"></span><span id="ai-side"></span><span>LabWatch 0.8.5</span></footer>
  </main>
 </div>
 <dialog id="dialog" class="dialog" aria-labelledby="modal-heading"><div id="dialog-content"></div></dialog>

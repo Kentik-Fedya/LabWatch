@@ -86,7 +86,15 @@ func install(m *mgr.Mgr,root string)error{
  if err=s.Start();err!=nil{return err}
  ok=true
  fmt.Println("Агент установлен для",c.Device,"· ожидаю первый замер")
- for n:=0;n<40;n++{
+ // Service-side proxy discovery and the initial hardware inventory may run
+ // longer than the interactive preflight. Never retry a consumed pairing code.
+ for n:=0;n<120;n++{
+  if n%4==0{
+   st,queryErr:=s.Query()
+   if queryErr==nil && st.State==svc.Stopped{
+    return errors.New("Служба остановилась до первого замера. Проверьте LabWatchHealth в службах Windows и журнал системы.")
+   }
+  }
   if _,err=os.Stat(filepath.Join(cache,"accepted.txt"));err==nil{fmt.Println("Сервер подтвердил замер. Откройте «Устройства» в LabWatch.");return nil}
   time.Sleep(500*time.Millisecond)
  }

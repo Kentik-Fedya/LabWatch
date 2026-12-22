@@ -7,31 +7,22 @@ function applyTheme(v){
 function modelName(id){
  return ({'deepseek-v4-flash':'DeepSeek V4 Flash','deepseek-v4-pro':'DeepSeek V4 Pro','deepseek-v3.2':'DeepSeek V3.2'})[String(id).split('/').pop()]||id||'Сводка LabWatch'
 }
-function student(){
- return panel('Мои выдачи','<div class="panel-body">'+(snap.loans.length?snap.loans.map(l=>'<div class="account-row"><div>'+ico('devices')+' <strong>'+e(l.device_id)+'</strong><p>Выдан '+dt(l.opened)+'</p></div>'+badge('issued')+'</div>').join(''):'<p>Сейчас за вами нет ноутбуков.</p>')+'<p class="note">Получить или вернуть ноутбук можно у куратора. При неполадке назовите ему номер устройства.</p></div>')
-}
 function aiSettings(){
  return actionWork(async()=>{
   const {providers}=await json('/api/ai/providers');
   const current=snap.ai_provider||'SandBase';
   const options=providers.map(p=>'<option value="'+e(p.name)+'" data-model="'+e(p.suggested)+'" '+(p.name===current?'selected':'')+'>'+e(p.name)+'</option>').join('');
   const main=snap.ai_model||providers.find(x=>x.name===current)?.suggested||'';
-  const defaults=name=>name==='SandBase'?['deepseek/deepseek-v4-pro','deepseek/deepseek-v3.2']:name==='DeepSeek'?['deepseek-v4-pro','deepseek-v3.2']:['',''];
-  const ops=snap.ai_model?snap.operators:defaults(current);
-  showDialog(dlgTop('Модели и ключ API')+'<form id="model-form" class="stack" autocomplete="off">'+
+  showDialog(dlgTop('Подключение ИИ')+'<form id="model-form" class="stack" autocomplete="off">'+
    '<label>Провайдер<select name="provider" id="provider">'+options+'</select></label>'+
    '<label>Основная модель<input name="model" required maxlength="200" value="'+e(main)+'" placeholder="ID из каталога"></label>'+
-   '<div class="form-row">'+[0,1].map(i=>'<label>Консультант '+(i+1)+'<input name="op'+(i+1)+'" maxlength="200" value="'+e(ops?.[i])+'" placeholder="Необязательно"></label>').join('')+'</div>'+
-   '<p class="small muted">Введите ID из каталога выбранного провайдера. Основная модель собирает ответы в одном диалоге. Чтобы убрать консультанта, очистите его поле.</p>'+
    '<label>Ключ API<input type="password" name="api_secret" autocomplete="new-password" minlength="8" maxlength="2048" placeholder="'+(snap.ai_model?'Оставить текущий ключ':'Вставьте новый ключ')+'" '+(snap.ai_model?'':'required')+'></label>'+
-   '<p class="small muted">Проверка отправит по одному короткому запросу каждой модели без данных ПК. Возможна плата. Новый ключ сохранится на сервере после успешной проверки.</p>'+
+   '<p class="small muted">Проверка отправит по одному короткому запросу основной модели без данных ПК. Возможна плата. Новый ключ сохранится на сервере после успешной проверки.</p>'+
    '<button class="primary">Проверить и сохранить</button></form>'+
    (snap.ai_model?'<div class="actions">'+btn('ai-check','Проверить подключение')+btn('ai-off','Отключить ИИ','','danger')+'</div>':'')+modalMsg);
   $('#provider').onchange=ev=>{
    const f=ev.target.form;const name=ev.target.value;const same=name===snap.ai_provider;
    f.elements.model.value=same?snap.ai_model:ev.target.selectedOptions[0].dataset.model;
-   const opts=same?snap.operators:defaults(name);
-   f.elements.op1.value=opts?.[0]||'';f.elements.op2.value=opts?.[1]||'';
    f.elements.api_secret.required=!same;f.elements.api_secret.value='';
    f.elements.api_secret.placeholder=same?'Оставить текущий ключ':'Ключ выбранного провайдера'
   }
@@ -71,25 +62,24 @@ function settings(){
  const colors=Object.entries(themes).map(([v,title])=>'<button class="swatch swatch-'+v+'" type="button" data-action="theme" data-id="'+v+'" aria-pressed="'+(v===snap.theme)+'"><span></span>'+title+'</button>').join('');
  const style=panel('Оформление','<div class="panel-body"><p class="muted">Тема сохраняется для вашего аккаунта.</p><div class="swatches">'+colors+'</div></div>');
  if(!isAdmin())return style;
- const ai=panel('Модели','<div class="panel-body"><div class="account-row"><div><p class="muted small">Основная модель</p><strong>'+e(modelName(snap.ai_model))+'</strong></div><span class="muted">'+e(snap.ai_provider||'Без API')+'</span></div>'+
-  (snap.operators||[]).map((id,i)=>'<div class="account-row"><span>Консультант '+(i+1)+'</span><strong>'+e(modelName(id))+'</strong></div>').join('')+
+ const ai=panel('Помощник','<div class="panel-body"><div class="account-row"><div><p class="muted small">Основная модель</p><strong>'+e(modelName(snap.ai_model))+'</strong></div><span class="muted">'+e(snap.ai_provider||'Без API')+'</span></div>'+
   '<p class="small muted">'+(snap.ai_origin==='locked'?'Ключ недоступен. Добавьте его заново.':snap.ai_checked_at?'Последняя проверка · '+dt(snap.ai_checked_at):'Проверьте доступность моделей в настройках.')+'</p>'+
-  (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить модели')+'</div>':'')+'</div>');
+  (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить подключение')+'</div>':'')+'</div>');
  const budget=snap.ai_editable?panel('Лимит ИИ','<div class="panel-body"><form id="budget-form" class="stack">'+
   '<p class="muted small">Сегодня использовано '+Number(snap.ai_used||0)+' запросов. Счётчик общий для всех кураторов и обновляется в 03:00 по Москве.</p>'+
   '<label>Запросов в сутки<input required name="cap" type="number" step="1" min="0" max="5000" value="'+Number(snap.ai_limit??30)+'"></label>'+
   '<p class="muted small">0 отключает суточный лимит. Остаётся защита в 20 запросов за минуту. Проверки моделей и неудачные попытки тоже учитываются. Тариф провайдера действует отдельно.</p>'+
   '<button class="primary">Сохранить лимит</button></form></div>'):'';
  const people=panel('Доступ','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Роль<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option></select></label><label>Личный ID<input name="username" maxlength="32" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="U-021"></label></div>'+
- '<p class="muted small">ID ученика должен совпадать с кодом получателя при выдаче. Куратор управляет всеми ПК, ключами и настройками.</p><button class="primary">Создать доступ</button></form><div id="members">'+accountRows()+'</div></div>');
+ '<p class="muted small">Ученик берёт ноутбук по QR со своим ключом. Куратор управляет всеми ПК, ключами и настройками.</p><button class="primary">Создать доступ</button></form><div id="members">'+accountRows()+'</div></div>');
  return '<div class="preferences"><div>'+style+ai+budget+'</div>'+people+'</div>'
 }
 function software(){
  const status={waiting:'Ждёт на ПК',manual:'Вручную',running:'Устанавливается',finished:'WinGet завершён',verified:'Проверено',cancelled:'Отменено',expired:'Срок истёк',unconfirmed:'Нет результата',declined:'Отклонено',failed:'Ошибка установки'};
  const rows=(desk.jobs||[]).map(j=>'<div class="account-row"><div><strong>'+e(j.label)+'</strong> · '+e(j.device)+'<p class="small muted">'+dt(j.changed)+' · '+e(j.owner)+'</p></div><div><span class="job-state">'+e(status[j.state])+'</span>'+
  (['waiting','manual','failed','finished','unconfirmed'].includes(j.state)?btn('verify-app','Проверено',j.id,'flat btn-sm'):'')+(['manual','waiting','failed'].includes(j.state)?btn('cancel-app','Отменить',j.id,'link-button btn-sm'):'')+'</div></div>').join('');
- return panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите помощнику, например «Установи VS Code на PC-01» или «Установи Python на все ПК». Проверьте перечень устройств и подтвердите заявку.</p>'+
- '<p>На ноутбуке откройте установленный LabWatch.exe из папки Program Files → LabWatchHealth от имени администратора. Подтвердите выбранную программу. Нужен агент 0.8 и WinGet.</p>'+
+ return panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите помощнику, например «Установи VS Code на PC-01» или «Обнови Python на PC-01». Проверьте перечень устройств и подтвердите заявку.</p>'+
+ '<p>На ноутбуке откройте установленный LabWatch.exe из папки Program Files → LabWatchHealth от имени администратора. Подтвердите выбранную программу. Для обновлений нужны агент 0.8.5 и WinGet.</p>'+
  '<p class="muted">Каталог · '+e(desk.catalog.join(' · ')||'Загружается…')+'. Прочие программы IT устанавливает вручную. Заявки действуют 24 часа.</p></div>',btn('start-app','Создать заявку','','primary'))+
  panel('Заявки','<div class="panel-body">'+(rows||'<p class="muted">'+(desk.jobs?'Пока нет заявок.':'Загружаю…')+'</p>')+'</div>',btn('refresh-apps','Обновить','','flat btn-sm'))
 }
@@ -99,28 +89,25 @@ function newChat(device=''){
 }
 function privacyText(){
  if(!snap.ai_model||desk.mode==='local')return 'Сводка по данным LabWatch без внешнего запроса.';
- const n=desk.mode==='main'?1:desk.mode==='all'?1+(snap.operators||[]).length:2;
+
  const usage=snap.ai_limit==null?'':'Сегодня '+Number(snap.ai_used||0)+(snap.ai_limit?' из '+snap.ai_limit:' без суточного лимита')+'. ';
- return usage+(n===1?'1 запрос':n+' запроса')+' через '+snap.ai_provider+'. Могут списаться средства. Передаются вопрос, до четырёх последних вопросов и трёх ответов и показатели ПК. Не вводите личные данные.'
+ return usage+'1 запрос'+' через '+snap.ai_provider+'. Могут списаться средства. Передаются вопрос, до четырёх последних вопросов и трёх ответов и показатели ПК. Не вводите личные данные.'
 }
 function assistant(){
- const ops=snap.operators||[],selected=desk.device;
+ const selected=desk.device;
  const targets='<option value="">Все ПК</option>'+snap.devices.map(d=>'<option value="'+e(d.id)+'" '+(selected===d.id?'selected':'')+'>'+e(d.id)+' · '+e(d.room)+'</option>').join('');
- const models=snap.ai_model?[['main',modelName(snap.ai_model)],...ops.map((id,i)=>[i?'second':'first','+ '+modelName(id)]),...(ops.length>1?[['all','Обе консультации']]:[])]:[];
- models.push(['local','Без ИИ']);
- if(!models.some(x=>x[0]===desk.mode))desk.mode=snap.ai_model?'main':'local';
- const modelChoices=models.map(([key,title])=>'<option value="'+key+'" '+(key===desk.mode?'selected':'')+'>'+e(title)+'</option>').join('');
+ desk.mode=snap.ai_model?'main':'local';
  const intro='<div class="chat-welcome"><div class="chat-mark">'+ico('brand')+'</div><h2>'+(selected?'Разберёмся с '+e(selected):'Что проверить?')+'</h2>'+
  '<p class="muted">'+(selected?'Показатели и события выбранного ноутбука':'Можно выбрать ноутбук или задать вопрос обо всём кабинете.')+'</p><div class="prompts">'+
  (selected?['Покажи ошибки '+selected,'Проверь '+selected,'Установи VS Code на '+selected]:['Какие ноутбуки готовы к выдаче?','Проверь все ПК','Установи VS Code на все ПК']).map((q,i)=>btn('suggest',ico(['devices','brand','software'][i])+'<span>'+e(q)+'</span>'+ico('right'),q,'suggestion')).join('')+'</div></div>';
  const thread=desk.history.map(turnHtml).join('');
  return '<section class="conversation"><header class="context-bar"><div>'+ico('devices')+'<select id="assistant-device" aria-label="Контекст диалога" '+(desk.aiWait?'disabled':'')+'>'+targets+'</select></div>'+
  (selected?btn('device','Карточка ПК',selected,'link-button btn-sm'):'')+
- '<span class="conversation-name">'+e(desk.history[0]?.q||'Новый диалог')+'</span>'+(snap.ai_editable?btn('ai-settings',ico('settings')+' Модели','','link-button btn-sm'):'')+'</header>'+
+ '<span class="conversation-name">'+e(desk.history[0]?.q||'Новый диалог')+'</span>'+'</header>'+
  '<div id="answers" role="log" aria-live="polite"><div class="chat-column">'+(thread||desk.aiWait?thread:intro)+
  (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+ico('brand')+' '+(desk.mode==='main'||desk.mode==='local'?'Готовлю ответ…':'Собираю мнения моделей…')+'</div>':'')+'</div></div>'+
  '<div class="composer-area"><form id="assistant-form" class="composer"><textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="3500" rows="2" placeholder="Задайте вопрос или опишите задачу…" required>'+e(desk.question)+'</textarea><div>'+
- '<select aria-label="Режим ответа" id="reasoning-mode" '+(desk.aiWait?'disabled':'')+'>'+modelChoices+'</select><span class="hint">Shift + Enter для переноса</span>'+
+ '<span class="hint">Shift + Enter для переноса</span>'+
  '<button type="submit" class="primary send" aria-label="Отправить" '+(desk.aiWait?'disabled':'')+'>'+ico('send')+'</button></div></form>'+
  '<p class="small muted" id="privacy-tip">'+e(privacyText())+'</p></div></section>'
 }
@@ -166,7 +153,26 @@ function batchStatus(batch){
  if(awaited.length)parts.push((snap.now>=batch.expires?'Нет подтверждения · ':'Ожидаем · ')+awaited.join(', '));
  return parts.join('\n')
 }
+function diagnosisCards(m){
+ if(!m)return '';
+ let list=(m.incidents||[]).map(id=>snap.incidents.find(i=>i.id===id&&i.resolved==null)).filter(Boolean);
+ if(m.check){
+  const device=snap.devices.find(d=>d.id===m.check);
+  if(!device?.fresh||!device.checked_at||device.checking||device.check_timeout)return '';
+  list=snap.incidents.filter(i=>i.device_id===m.check&&i.resolved==null)
+ }
+ return list.map(i=>{
+  const pending={queued:'Восстановление согласовано. Ждём агента.',running:'Агент восстанавливает кеш.',verify:'Ждём контрольный замер.'}[i.job?.status];
+  const steps={battery:'Подключите зарядку и проверьте следующий замер.',disk:'Проверьте свободное место в параметрах хранилища Windows. Согласуйте очистку с владельцем файлов.',offline:'Проверьте питание, Wi-Fi и состояние службы LabWatch на ноутбуке.',cpu:'В диспетчере задач отсортируйте процессы по ЦП. Сохраните работу перед закрытием программы.',ram:'Сохраните работу и закройте ненужные вкладки. Проверьте новый замер.',windows:'Откройте журнал событий Windows и уточните источник и время сбоя.',cache:'Проверьте связь, разрешение на восстановление и статус выдачи.'};
+  return '<div class="work-plan"><strong>'+e(i.device_id)+' · '+e(i.title)+'</strong><p>'+e(pending||(i.can_approve?'Агент может пересоздать служебный кеш LabWatch. Личные файлы не затрагиваются.':steps[i.kind]||i.diagnosis))+'</p>'+(i.can_approve?btn('approve','Согласовать восстановление',i.id,'primary btn-sm'):'')+'</div>'
+ }).join('');
+}
 function refreshChecks(){
+ for(const el of document.querySelectorAll('[data-diagnosis]')){
+  const html=diagnosisCards(desk.history[Number(el.dataset.diagnosis)]);
+  if(el.innerHTML!==html)el.innerHTML=html
+ }
+
  for(const el of document.querySelectorAll('[data-batch]')){
   const batch=desk.history[Number(el.dataset.batch)]?.batch;
   if(batch){const txt=batchStatus(batch);if(txt!==el.textContent)el.textContent=txt}
@@ -182,8 +188,9 @@ function turnHtml(m,i){
  (p.excluded.length?'<p class="muted small">Исключены · '+e(p.excluded.join(', '))+'</p>':'')+
  '<div class="actions">'+(!m.confirmed&&p.expires>snap.now?btn('approve-app','Подтвердить заявку',p.id,'primary btn-sm'):'<span class="muted small">'+(m.confirmed?'Заявка создана':'Срок плана истёк или он уже отправлен')+'</span>')+btn('open-jobs','К установкам','','link-button btn-sm')+'</div></div>':'';
  const d=m.device||m.check;
+ const help=m.check||m.incidents?.length?'<div data-diagnosis="'+i+'">'+diagnosisCards(m)+'</div>':'';
  return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+ico('brand')+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
- '<div class="bot-text" id="answer-'+i+'">'+answerText(m.text)+'</div>'+opinions+plan+
+ '<div class="bot-text" id="answer-'+i+'">'+answerText(m.text)+'</div>'+opinions+plan+help+
  (m.batch?.targets?.length?'<p class="check-status" data-batch="'+i+'">'+e(batchStatus(m.batch))+'</p>':'')+
  (m.check?'<p class="check-status" data-check="'+e(m.check)+'">'+e(checkStatus(m.check))+'</p>':'')+
  (m.reason?'<p class="note">'+e(m.reason)+'</p>':'')+
@@ -211,7 +218,7 @@ async function sendChat(q){
   const result=await json('/api/assistant',req);
   if(current!==desk||seq!==desk.turn)return;
   desk.thread=result.thread_id||null;desk.history.push({...result,q});desk.history=desk.history.slice(-30);
-  if(result.check||result.batch||req.external)await refresh(false)
+  if(result.check||result.batch||result.incidents?.length||req.external)await refresh(false)
  }catch(err){
   if(current===desk&&seq===desk.turn){desk.question=desk.question||q;notify(err.message,true)}
  }finally{

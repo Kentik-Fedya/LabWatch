@@ -79,7 +79,7 @@ def student_view(store,user):
     with store.lock:
         # Keep the query separate from fleet snapshots, even when the fleet is empty.
         return [dict(r) for r in store.db.execute("""
-          SELECT device_id,opened FROM loans WHERE borrower=? AND returned IS NULL
+          SELECT id,device_id,opened FROM loans WHERE borrower=? AND returned IS NULL
           ORDER BY opened DESC""",(user["id"],))]
 
 # Chat history is private to the curator and encrypted with the server's settings key.

@@ -18,7 +18,7 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.4')+'.exe';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.5')+'.exe';
  const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
@@ -89,12 +89,11 @@ function commandHistory(id){
 }
 function terminalSection(d){
  if(d.kind!=='real'||!isAdmin()||!d.agent_version)return '';
- if(!versionAtLeast(d.agent_version,'0.8.4'))return '<p class="small muted">Терминал PowerShell доступен после обновления агента до 0.8.4 (сейчас '+e(d.agent_version)+').</p>';
+ if(!versionAtLeast(d.agent_version,'0.8.4'))return '<p class="small muted">Проверки доступны после обновления агента до 0.8.4 (сейчас '+e(d.agent_version)+').</p>';
  const active=commandHistory(d.id).includes('data-action="cancel-command"');
  const canRun=d.fresh&&!d.paused&&!active;
- return '<h3>Терминал PowerShell</h3><p class="small muted">Команда выполняется службой LocalService без прав администратора, тайм-аут 20 с, вывод до 4 КБ. Запуск и результат записываются в журнал. Не вводите пароли и ключи в командах.</p>'+
-  '<textarea id="terminal-input" rows="2" maxlength="4000" placeholder="Get-Service LabWatchHealth" aria-label="Команда PowerShell"'+(canRun?'':' disabled')+'>'+e(desk.commandDraft||'')+'</textarea>'+
-  '<div class="actions">'+btn('run-command','Выполнить',d.id,'primary')+'</div>'+
+ return '<h3>Проверки агента</h3><select id="terminal-input" aria-label="Проверка" '+(canRun?'':'disabled')+'><option value="Get-Service LabWatchHealth">Состояние службы</option><option value="Get-Date" '+(desk.commandDraft==='Get-Date'?'selected':'')+'>Время на ПК</option></select>'+
+  '<div class="actions">'+btn('run-command','Проверить',d.id,'primary')+'</div>'+
   (!canRun?'<p class="note">'+(active?'Предыдущая команда ещё в очереди или выполняется. Дождитесь результата или отмените её.':d.paused?'Сбор приостановлен: сначала возобновите агент.':'Нужна свежая связь с ПК. Команда будет доступна после очередного замера.')+'</p>':'')+
   '<div id="terminal-history">'+commandHistory(d.id)+'</div>';
 }
@@ -125,7 +124,7 @@ function inspect(id,live=false){
  const links=active().filter(x=>x.device_id===id).map(x=>btn('incident',e(x.title),x.id,'flat')).join('');
  const controls='<div class="actions">'+(managed&&!d.paused&&d.fresh&&!d.checking?btn('diagnose','Проверить сейчас',id,'primary'):'')+
  btn('ask-device',ico('assistant')+' Спросить помощника',id)+btn('qr','QR-метка',id)+
- (!d.issued?btn('issue-device','Выдать',id,'flat'):btn('quick-return','Вернуть',id,'flat'))+'</div>';
+ (!d.issued?'':btn('nav-loans','К выдаче',id,'flat'))+'</div>';
  const management=real&&admin?'<h3>Управление агентом</h3><div class="actions">'+
  btn('edit-device','Название и кабинет',id,'flat')+
  (managed?btn(d.paused?'resume':'pause',d.paused?'Возобновить сбор':'Приостановить сбор',id):'')+
@@ -160,8 +159,8 @@ function handleDesk(a,id,t){
  if(a==='edit-device'){editDevice(id);return true}
  if(a==='run-command'){
   const text=String($('#terminal-input')?.value||'').trim();
-  if(!text){modalInfo('Введите команду PowerShell',true);return true}
-  if(!confirm('Выполнить команду на '+id+' от имени службы LocalService (без прав администратора)?\n\n'+text+'\n\nЗапуск и вывод будут записаны в журнал.'))return true;
+  if(!text){modalInfo('Выберите проверку',true);return true}
+  if(!confirm('Запустить проверку на '+id+' от имени службы LocalService (без прав администратора)?\n\n'+text+'\n\nЗапуск и вывод будут записаны в журнал.'))return true;
   actionWork(async()=>{await json('/api/devices/'+encodeURIComponent(id)+'/command',{text});desk.commandDraft='';const input=$('#terminal-input');if(input)input.value='';modalInfo('Команда поставлена в очередь. Ждём агента…');await loadCommands(id,true)});return true
  }
  if(a==='cancel-command'){
@@ -169,8 +168,8 @@ function handleDesk(a,id,t){
   actionWork(async()=>{await json('/api/commands/'+encodeURIComponent(id)+'/cancel',{});if(desk.commandDevice)await loadCommands(desk.commandDevice,true);modalInfo('Команда отменена')});return true
  }
  if(a==='ai-settings'){aiSettings();return true}
+ if(a==='nav-loans'){go('checkout');return true}
  if(a==='ask-device'){newChat(id);go('assistant');return true}
- if(a==='issue-device'){checkoutData={device:id,borrower:'',manual_confirmed:false};go('checkout');$('#checkout-form input[name=borrower]')?.focus();return true}
  if(handlePortal(a,id,t))return true;
  if(a==='copy'){copyText('#'+id);return true}
  if(!['pause','resume','detach','remove','diagnose','ai-check','ai-off'].includes(a))return false;
@@ -227,9 +226,9 @@ function deskSubmit(f,formID){
    showKey(r);await loadPane('settings')
   }
   if(formID==='model-form'){
-   const body={provider:value('provider'),model:value('model'),operators:[value('op1'),value('op2')].filter(Boolean)};
+   const body={provider:value('provider'),model:value('model'),operators:[]};
    if(value('api_secret'))body.key=value('api_secret');
-   f.elements.api_secret.value='';modalInfo('Проверяю ответы моделей…');
+   f.elements.api_secret.value='';modalInfo('Проверяю ответ модели…');
    const r=await json('/api/ai/configure',body);hideDialog();desk.mode='main';notify(r.message)
   }
  })
