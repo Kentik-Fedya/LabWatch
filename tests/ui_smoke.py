@@ -74,6 +74,16 @@ def main():
                 check_mini()
                 p.set_viewport_size({"width":350,"height":700})
                 check_mini()
+                for selector in ("html", ".sidebar", "#nav", "#mini-log"):
+                    expect(p.locator(selector)).to_have_css("scrollbar-width","none")
+                assert p.locator("#nav").evaluate("""nav=>{
+                    const start=nav.scrollLeft;
+                    nav.scrollLeft=40;
+                    const moved=nav.scrollLeft>0 && getComputedStyle(nav).overflowX==="auto";
+                    nav.scrollLeft=start;
+                    return moved
+                }""")
+                print("PASS hidden scrollbars and scrollable mobile menu",flush=True)
                 p.set_viewport_size({"width":1280,"height":800})
                 centered("#mini-form button")
                 p.locator("#mini-text").fill("Черновик")
