@@ -5,7 +5,7 @@ footer{justify-content:center;padding-bottom:72px}
 .login-box .brand{margin-bottom:26px}
 .login-box input,.login-box button.primary,form input:not([type=checkbox]),form select,form button.primary,form button.secondary,#agent-filter,#device-filter{height:44px;min-height:44px;border-radius:11px;line-height:1.3}
 form input:not([type=checkbox]),form select{padding:0 12px;min-width:0;max-width:100%;display:block;box-sizing:border-box}
-select{appearance:auto;cursor:pointer}
+select{cursor:pointer}
 form label,.preferences>*{min-width:0}
 form .form-row{align-items:end}
 summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px}
@@ -20,11 +20,6 @@ summary::-webkit-details-marker{display:none}
 .chip span{font-size:12px;opacity:.8;font-variant-numeric:tabular-nums}
 .chips .chip[aria-pressed=true]{background:white;color:var(--strong);box-shadow:0 1px 5px #142c5420}
 .agent-row .badge{margin-left:5px}
-#orb{position:fixed;right:22px;bottom:22px;width:57px;height:57px;z-index:25;border-radius:50%;background:var(--strong);color:white;box-shadow:0 6px 24px #16356533,0 0 0 4px white;transition:transform .2s}
-#orb:hover{transform:translateY(-3px)}
-#orb svg{display:block;width:100%}
-.blink{transform-origin:center;animation:blink 6s infinite}
-@keyframes blink{0%,93%,97%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}
 #mini{position:fixed;right:20px;bottom:94px;z-index:26;display:flex;flex-direction:column;gap:12px;background:white;width:min(380px,calc(100vw - 32px));height:min(530px,calc(100dvh - 116px));padding:18px;border:1px solid var(--line);border-radius:22px;box-shadow:0 14px 60px #10264826;animation:appear .18s ease-out}
 @keyframes appear{from{transform:translateY(8px);opacity:0}}
 #mini header,#mini form{display:flex;align-items:center;gap:10px}
@@ -41,22 +36,17 @@ summary::-webkit-details-marker{display:none}
  .chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
  .chips .chip{padding:9px 4px;font-size:13px}
  #mini{right:16px}
- #orb{right:16px;bottom:16px;width:50px;height:50px}
  .preferences .form-row{grid-template-columns:minmax(0,1fr)}
  form input,form select,form textarea{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 /* Shared interaction patterns for the two chat surfaces */
-summary::before{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(-45deg);transition:transform .18s ease;flex-shrink:0}
-details[open]>summary::before{transform:rotate(45deg)}
 .dialog-top .close,#mini #hide-mini{display:grid;place-items:center;flex:0 0 36px;width:36px;height:36px;padding:0;border-radius:50%;background:transparent;color:var(--muted)}
 .dialog-top .close:hover,#mini #hide-mini:hover{background:var(--paper);color:var(--ink)}
 .close .ico,#hide-mini .ico{width:20px;height:20px;display:block}
-#mini .tiny-face{width:30px;height:30px;color:var(--strong);border-radius:50%;background:var(--tint)}
-.tiny-face svg{width:100%;height:100%}
 #mini header{gap:8px}
 #mini #expand-mini{font-size:13px;font-weight:550;padding:8px}
-#mini-device,.context-bar select{appearance:auto;min-height:36px;font-weight:500;cursor:pointer;background:var(--paper);border:0;border-radius:10px;padding:7px 10px!important}
+#mini-device,.context-bar select{min-height:36px;font-weight:500;cursor:pointer;background:var(--paper);border:0;border-radius:10px;padding:7px 10px!important}
 .context-bar{border:0;justify-content:space-between}
 .context-bar>div>.ico{display:none}
 .conversation.is-empty{overflow:auto}
@@ -115,7 +105,7 @@ details[open]>summary::before{transform:rotate(45deg)}
 :root[data-theme=pink]{--sky:#e96098;--sun:#ffe0ef}
 :root[data-theme=green]{--sky:#16ac87;--sun:#d9ff93}
 .brand .brand-symbol{background:linear-gradient(155deg,var(--sky),var(--accent) 80%);box-shadow:none}
-.brand .brand-symbol .ico{margin-top:2px;color:#fff}
+.brand .brand-symbol .ico{margin:0;color:#fff}
 .brand{font-weight:770;gap:10px}
 .login-view{background:radial-gradient(ellipse 52% 24% at 0% 74%,white,transparent),radial-gradient(ellipse 48% 24% at 100% 65%,white,transparent),linear-gradient(164deg,var(--accent),var(--sky) 50%,var(--paper) 89%)}
 .login-box{border:0;box-shadow:0 20px 70px #00315f21;border-radius:30px}
@@ -137,10 +127,6 @@ details[open]>summary::before{transform:rotate(45deg)}
 .readiness select{color:var(--ink);background:white;min-width:0;max-width:100%}
 .readiness .val .green{color:var(--sun)}.readiness .val .red{color:#ffe0bc}
 .readiness .ready-row{border-color:#ffffff47}
-#orb,#mini .tiny-face,.ray{color:var(--sky);background:white;display:grid;place-items:center}
-#orb{box-shadow:0 5px 22px #05285330,0 0 0 2px white}
-#orb svg,.tiny-face svg,.ray svg{display:block;width:100%;height:auto}
-.ray{margin:0 auto 10px;width:76px;border-radius:50%}
 .chat-layout .conversation.is-empty{background:linear-gradient(180deg,var(--tint),#fff 45%)}
 .chat-layout .prompts .suggestion{background:white;border:1px solid var(--line);border-radius:22px}
 .chat-layout .prompts .suggestion:hover{border-color:var(--bar);background:var(--tint)}
@@ -158,12 +144,114 @@ details[open]>summary::before{transform:rotate(45deg)}
 .repair-info summary{min-height:24px}
 .repair-info[open]{display:block;margin-left:0}
 .repair-info p{max-width:58ch;line-height:1.5;margin:6px 0}
-summary::before{width:8px;height:8px;border:0;background:currentColor;clip-path:polygon(10% 12%,90% 50%,10% 88%);transform:none}
-details[open]>summary::before{transform:rotate(90deg)}
 .preferences .panel{min-width:0;margin:0}
 .preferences .swatches{display:flex;flex-wrap:wrap}
 .preferences .swatch{flex:1;min-width:104px}
 @media(min-width:1051px){.preferences.management{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
 @media(max-width:900px){#nav [data-page=profile]{margin:0}.stats .stat{gap:4px;font-size:13px}.stats .stat .ico{width:16px;height:16px}}
-@media(max-width:480px){.stats{gap:8px}.stats .stat{padding:12px}.ray{width:58px}.detail-grid>div{padding:10px}#toast{bottom:82px}.preferences .stack button{width:100%}}
-@media(max-height:600px){.ray{display:none}}
+@media(max-width:480px){.stats{gap:8px}.stats .stat{padding:12px}.detail-grid>div{padding:10px}#toast{bottom:82px}.preferences .stack button{width:100%}}
+
+/* The same 14 x 14 cross in buttons, disclosures and native pickers. */
+.plus-icon,summary::before,select{
+ --cross:linear-gradient(currentColor,currentColor),linear-gradient(currentColor,currentColor);
+ --arms:14px 2px,2px 14px;
+}
+.plus-icon,summary::before{
+ content:"";display:block;width:18px;height:18px;flex:0 0 18px;
+ background-image:var(--cross);background-repeat:no-repeat;
+ background-size:var(--arms);background-position:center;
+ transition:background-size .18s ease,transform .25s ease;
+}
+summary::marker{content:""}
+summary{min-height:36px;font-weight:550;line-height:1.45}
+details[open]>summary::before{background-size:14px 2px,2px 0}
+details[open]>summary{color:var(--strong)}
+#mini-device,.context-bar select,.context-bar select:hover,form select,.readiness select,select{
+ -webkit-appearance:none;appearance:none;padding-right:39px!important;
+ background-image:var(--cross);background-size:var(--arms);background-repeat:no-repeat;
+ background-position:right 13px center,right 19px center;text-overflow:ellipsis;
+}
+select:open{background-size:14px 2px,2px 0}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+@media(forced-colors:active){
+ .plus-icon,summary::before{forced-color-adjust:none;color:ButtonText}
+ select,#mini-device,.context-bar select,form select,.readiness select{appearance:auto;background-image:none;padding-right:8px!important}
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+ button:hover .plus-icon{transform:rotate(90deg)}
+}
+
+/* The button stays still. Only the artwork floats. */
+.ray-art{display:block;width:100%;height:auto;pointer-events:none;user-select:none;flex:none}
+#orb{
+ position:fixed;bottom:max(18px,env(safe-area-inset-bottom));right:20px;z-index:25;
+ display:grid;place-items:center;width:76px;height:72px;border-radius:50%;
+ background:transparent;transition:opacity .2s ease;
+}
+#orb .ray-art{filter:drop-shadow(0 6px 6px #00367630);transition:filter .25s ease}
+#orb:hover .ray-art,#orb:focus-visible .ray-art{filter:drop-shadow(0 5px 8px #007bff60)}
+#orb[aria-expanded=true]{visibility:hidden}
+.ray{position:relative;display:block;width:clamp(124px,19vh,178px);margin:0 auto 24px}
+.ray::before{
+ content:"";position:absolute;inset:auto 16% -14px;height:18px;border-radius:50%;
+ background:radial-gradient(closest-side,#005aff38,transparent);
+}
+.ray .ray-art{filter:drop-shadow(0 5px 9px #0058d32b)}
+#mini .tiny-face{width:38px;flex:none}
+#mini .mini-welcome .ray{width:102px;margin-bottom:18px}
+#mini:has(.mini-welcome) .tiny-face{display:none}
+#mini:has(.mini-welcome){background:linear-gradient(180deg,var(--tint),#fff 72%)}
+#mini header b{font-size:18px;letter-spacing:-.03em}
+#mini #expand-mini{border-radius:24px;padding:8px 12px;color:var(--strong);background:white;border:1px solid var(--line)}
+#mini #expand-mini:hover{border-color:var(--bar)}
+#mini{padding:16px;border-radius:25px;box-shadow:0 12px 50px #002e6926}
+#mini-log .mini-welcome{max-width:270px;padding:12px 0}
+#mini-log .mini-welcome b{font-size:23px}
+#mini-log .mini-welcome p{padding:7px 6px 0}
+#mini-device,.context-bar select{background-color:white;border:1px solid var(--line);border-radius:24px}
+#mini-device{width:100%;flex-shrink:0}
+#mini-log{min-height:0}
+#mini-form,#assistant-form{border-radius:29px;box-shadow:0 5px 24px #153d7810}
+#mini-form:focus-within,#assistant-form:focus-within{box-shadow:0 0 0 3px var(--tint),0 6px 24px #153d7812}
+#assistant-form button.send,#mini-form button.primary{background:var(--sun);color:var(--night)}
+#assistant-form:has(textarea:placeholder-shown) button.send,#mini-form:has(textarea:placeholder-shown) button.primary{background:var(--tint);color:var(--strong)}
+#assistant-form button.send:hover,#mini-form button.primary:hover{background:var(--accent);color:white}
+#chat-tools button,.topbar .primary{border-radius:24px}
+#chat-tools .flat{background:white;border:1px solid var(--line)}
+#chat-tools .flat:hover{background:var(--tint)}
+.chat-layout .conversation.is-empty{
+ background:radial-gradient(ellipse 75% 55% at 50% 20%,#fff9,transparent),
+ linear-gradient(172deg,var(--active),var(--tint) 36%,white 69%);
+}
+.chat-welcome h2{font-size:clamp(26px,3vw,42px);line-height:1.15;letter-spacing:-.045em}
+.is-empty .chat-column{padding:18px 0 22px}
+.is-empty .composer-area{padding-bottom:clamp(18px,5vh,68px)}
+.bot-title .ray-art,.waiting .ray-art{width:36px}
+.chat-layout .prompts .suggestion{justify-content:center;text-align:center;border-color:var(--line)}
+@media(prefers-reduced-motion:no-preference){
+ .ray .ray-art,#orb .ray-art{animation:ray-float 4s ease-in-out infinite}
+ .ray::before{animation:ray-shadow 4s ease-in-out infinite}
+ .thinking .tiny-face,.waiting .ray-art{animation:ray-thinks 1.65s ease-in-out infinite}
+ #orb:hover .ray-art{animation-play-state:paused}
+ .chat-layout .turn:last-child .user-said{animation:appear .18s ease-out}
+ .stat .ico,.nav-button .ico{transition:transform .18s ease}
+ .stat:hover .ico,.nav-button:hover .ico{transform:translateY(-2px)}
+}
+@keyframes ray-float{0%,100%{transform:translateY(2px)}50%{transform:translateY(-5px)}}
+@keyframes ray-shadow{50%{transform:scaleX(.82);opacity:.62}}
+@keyframes ray-thinks{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(6deg)}}
+@media(max-width:600px){
+ #orb{width:60px;height:58px;right:13px;bottom:max(12px,env(safe-area-inset-bottom))}
+ .ray{width:112px;margin-bottom:20px}
+ .chat-layout .prompts{gap:7px}
+ .chat-layout .prompts .suggestion{min-height:36px}
+ .chat-layout #chat-tools .btn-sm{min-height:36px}
+ #mini{padding:13px}
+}
+@media(max-height:680px){
+ .ray,#mini .mini-welcome .ray{width:76px;margin-bottom:13px}
+ .is-empty .chat-column{padding:8px 0}
+ .is-empty .composer-area{padding-bottom:12px}
+}
+@media(max-height:430px){#mini-log .mini-welcome .ray{display:none}}

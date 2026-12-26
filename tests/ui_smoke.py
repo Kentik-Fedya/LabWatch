@@ -34,12 +34,30 @@ def main():
                 errors=[];p.on("pageerror",lambda e: errors.append(str(e)))
                 p.on("dialog",lambda dialog:dialog.accept())
                 p.goto(origin)
+                expect(p.locator("#login .brand-symbol circle")).to_have_count(0)
+                def plus(selector,pseudo=None):
+                    assert p.locator(selector).evaluate("""(el,pseudo)=>{
+                        const css=getComputedStyle(el,pseudo);
+                        return css.backgroundSize==='14px 2px, 2px 14px' &&
+                            css.clipPath==='none' && (el.tagName!=='SELECT'||css.appearance==='none')
+                    }""",pseudo),selector
+                def ray(selector):
+                    el=p.locator(selector+" .ray-art")
+                    expect(el).to_be_visible()
+                    assert el.evaluate("async el=>{await el.decode();return el.naturalWidth===344}")
+                plus("#login summary","::before")
+                p.locator("#login summary").click()
+                expect(p.locator("#login details p")).to_be_visible()
+                p.locator("#login summary").click()
                 p.locator("#key").fill("wrong")
                 p.locator("#login-form button").click()
                 expect(p.locator("#login-error")).to_contain_text("Войдите",timeout=6000)
                 p.locator("#key").fill(admin);p.locator("#login-form button").click()
                 expect(p.locator("#shell")).to_be_visible(timeout=6000)
+                plus("#add-device .plus-icon")
+                ray("#orb")
                 p.locator("#orb").click()
+                ray(".mini-welcome")
                 expect(p.locator("#mini-device")).not_to_be_visible()
                 def centered(selector):
                     assert p.locator(selector).evaluate("""el=>{
@@ -50,6 +68,13 @@ def main():
                 p.locator("#mini-text").fill("Черновик")
                 p.locator("#expand-mini").click()
                 expect(p.locator("#ask-text")).to_have_value("Черновик")
+                plus("#chat-tools .plus-icon")
+                ray(".chat-welcome")
+                p.emulate_media(reduced_motion="reduce")
+                expect(p.locator(".chat-welcome .ray-art")).to_have_css("animation-name","none")
+                p.emulate_media(reduced_motion="no-preference")
+                expect(p.locator(".chat-welcome .ray-art")).to_have_css("animation-name","ray-float")
+                print("PASS W mark, symmetric plus icons, Ray images and reduced motion",flush=True)
                 expect(p.locator("#orb")).not_to_be_visible()
                 expect(p.locator("#assistant-device")).to_have_count(0)
                 p.locator("#ask-text").fill("")
@@ -198,6 +223,7 @@ def main():
                 print("PASS admin agent search, on-demand events, pause confirmation and resume",flush=True)
                 p.locator("dialog [data-action=ask-device]").click()
                 expect(p.locator("#assistant-device")).to_have_value("QA-01")
+                plus("#assistant-device")
                 p.locator("#assistant-form textarea").fill("Что с ноутбуком?")
                 p.locator("#assistant-form button.primary").click()
                 expect(p.locator("#answers")).to_contain_text("CPU 20%")

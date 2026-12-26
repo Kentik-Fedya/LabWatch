@@ -22,12 +22,13 @@
   target.hidden=!snap.devices.length&&!desk.device;
   const items='<option value="">Все ПК</option>'+snap.devices.map(d=>'<option>'+e(d.id)+'</option>').join('');
   if(target.dataset.items!==items){target.innerHTML=items;target.dataset.items=items}
+  box.classList.toggle('thinking',desk.aiWait);
   target.value=desk.device;target.disabled=desk.aiWait;
   $('#mini-form button').disabled=desk.aiWait;
   if(desk.device&&!snap.devices.some(d=>d.id===desk.device)){target.add(new Option('ПК недоступен',desk.device,true,true));delete target.dataset.items}
   const html=desk.history.slice(-8).map(m=>'<p class="mine">'+e(m.q)+'</p><p><b>'+e(m.ai?'Луч':m.source)+'</b><br>'+answerText(m.text)+(m.check?'<br>'+e(checkStatus(m.check)):'')+(m.batch?'<br>'+e(batchStatus(m.batch)):'')+(m.reason?'<br>'+e(m.reason):'')+'</p>').join('')+
    (desk.aiWait?'<p class="mine">'+e(desk.pending)+'</p><p>'+typingDots()+' Готовлю ответ</p>':'');
-  const next=html+(desk.chatError?'<p role="alert">'+e(desk.chatError)+'</p>':'')||'<div class="mini-welcome"><b>Чем помочь?</b><p>'+e(desk.device?'Выбран '+desk.device:snap.devices.length?'Спросите о готовности ноутбуков или выберите один ПК.':'Можно спросить, как подключить первый ноутбук.')+'</p></div>';
+  const next=html+(desk.chatError?'<p role="alert">'+e(desk.chatError)+'</p>':'')||'<div class="mini-welcome"><span class="ray">'+face+'</span><b>Чем помочь?</b><p>'+e(desk.device?'Выбран '+desk.device:snap.devices.length?'Могу проверить один ноутбук или весь кабинет.':'Подскажу, как подключить первый ноутбук.')+'</p></div>';
   if(log.dataset.last!==next){log.innerHTML=next;log.dataset.last=next;log.scrollTop=log.scrollHeight}
  };
  orb.onclick=()=>toggle(box.hidden);

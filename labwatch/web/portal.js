@@ -103,7 +103,7 @@ function assistant(){
  const thread=desk.history.map(turnHtml).join('');
  return '<section class="conversation '+(empty?'is-empty':'')+'">'+context+
  '<div id="answers" role="log" aria-live="polite"><div class="chat-column">'+(empty?intro:thread)+
- (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+typingDots()+' Готовлю ответ</div>':'')+'</div></div>'+
+ (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+rayFace+typingDots()+' Готовлю ответ</div>':'')+'</div></div>'+
  '<div class="composer-area"><form id="assistant-form" class="composer"><textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="3500" rows="1" placeholder="Напишите Лучу…" required>'+e(desk.question)+'</textarea>'+
  '<button type="submit" class="primary send" aria-label="Отправить" '+(desk.aiWait?'disabled':'')+'>'+ico('send')+'</button></form>'+
  (empty?prompts:'')+'<p class="small muted" id="privacy-tip">'+e(privacyText())+'</p></div></section>'
@@ -196,7 +196,7 @@ function turnHtml(m,i){
  '<div class="actions">'+(!m.confirmed&&p.expires>snap.now?btn('approve-app','Подтвердить заявку',p.id,'primary btn-sm'):'<span class="muted small">'+(m.confirmed?'Заявка создана':'Срок плана истёк или он уже отправлен')+'</span>')+btn('open-jobs','К установкам','','link-button btn-sm')+'</div></div>':'';
  const d=m.device||m.check;
  const help=m.check||m.incidents?.length?'<div data-diagnosis="'+i+'">'+diagnosisCards(m)+'</div>':'';
- return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+ico('assistantNew')+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
+ return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+rayFace+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
  '<div class="bot-text" id="answer-'+i+'">'+answerText(m.text)+'</div>'+opinions+plan+help+
  (m.batch?.targets?.length?'<p class="check-status" data-batch="'+i+'">'+e(batchStatus(m.batch))+'</p>':'')+
  (m.check?'<p class="check-status" data-check="'+e(m.check)+'">'+e(checkStatus(m.check))+'</p>':'')+

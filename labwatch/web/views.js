@@ -1,10 +1,10 @@
 'use strict';
-const rayFace='<svg aria-hidden="true" viewBox="0 0 64 64" fill="none"><path fill="currentColor" d="M32 6C17 6 6 21 6 38c0 12 10 18 26 18s26-6 26-18C58 21 47 6 32 6Z"/><path d="M17 19Q22 10 34 10" stroke="white" stroke-opacity=".46" stroke-width="3" stroke-linecap="round"/><rect x="12" y="21" width="40" height="26" rx="13" fill="#082451"/><g class="blink" fill="#fff"><rect x="22" y="28" width="5.5" height="12" rx="3"/><rect x="36.5" y="28" width="5.5" height="12" rx="3"/></g><path d="M4 40C0 52 15 56 33 53S66 42 60 35" stroke="#baff38" stroke-width="3.2" stroke-linecap="round"/><circle cx="51" cy="12" r="5" fill="#baff38"/></svg>';
+const rayFace='<img class="ray-art" src="/static/ray.svg?v=1" width="344" height="280" alt="" draggable="false">';
 const uiIcons={
  close:'<path d="M6 6l12 12M18 6 6 18"/>',
  write:'<path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7M17 3l4 4-10 10-5 1 1-5z"/>',
  nodes:'<rect x="8" y="2" width="8" height="6" rx="2"/><path d="M12 8v5M5 16v-3h14v3"/><rect x="2" y="16" width="6" height="6" rx="2"/><rect x="16" y="16" width="6" height="6" rx="2"/>',
- brand:'<path d="M3 6.5 7.1 18 12 9.5 16.9 18 21 6.5" style="stroke-width:3.4"/><circle cx="12" cy="4" r="2.15" stroke="none" fill="#baff38"/>',
+ brand:'<path d="M2.5 5.5 7.25 18.5 12 7.5 16.75 18.5 21.5 5.5" fill="none" stroke="currentColor" style="stroke-width:3.1" stroke-linecap="round" stroke-linejoin="round"/>',
  overview:'<path d="M3 10 12 2l9 8v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1z"/>',
  devices:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M3 17h18l2 2a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1z"/>',
  checkout:'<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>',
@@ -21,7 +21,6 @@ const uiIcons={
  team:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 3.5a4 4 0 0 1 0 7.5m2 3a5 5 0 0 1 4 5v2"/>',
  issued:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 12l3 3 6-6"/>',
  person:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19q7-9 14 0"/>',
- plus:'<path d="M3 12h18M12 3v18"/>',right:'<path d="M3 12h18M12 3v18"/>',
  logout:'<path d="M6 5a9 9 0 1 0 12 0M12 2v10"/>',
  download:'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h4"/>',
  battery:'<rect x="1" y="6" width="19" height="12" rx="2"/><path d="M23 10v4"/><rect x="4" y="9" width="11" height="6" rx=".7" fill="currentColor" stroke="none"/>'
@@ -60,7 +59,7 @@ function devices(){
  const option=snap.installer?'<label class="check-line"><input form="register-form" type="checkbox" name="allow_repair" '+(registerData.allow_repair?'checked':'')+'>Восстановление кеша</label>'+repairInfo()+'':'';
  return (isAdmin()?panel('Подключить ноутбук','<div class="panel-body">'+form+option+'</div>'):'')+panel('Все устройства',tableDevices(ds,true),'<input aria-label="Поиск по устройствам" id="device-filter" placeholder="ID, название или кабинет" value="'+e(filter)+'">')
 }
-function repairInfo(){return '<details class="repair-info"><summary aria-label="Подробнее о восстановлении">Как это работает?</summary><p>Куратор подтверждает каждое восстановление. Агент меняет только кеш LabWatch.</p></details>'}
+function repairInfo(){return '<details class="repair-info" id="repair-hint"><summary aria-label="Подробнее о восстановлении">Как это работает?</summary><p>Куратор подтверждает каждое восстановление. Агент меняет только кеш LabWatch.</p></details>'}
 function agents(){
  if(!isAdmin())return '';
  const list=snap.devices.filter(d=>d.kind==='real');

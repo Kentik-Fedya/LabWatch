@@ -7,7 +7,7 @@ const nav=[['overview','Обзор','overview'],['devices','Устройства
 const states={paused:'Пауза',ready:'Готов',issued:'Выдан',offline:'Нет связи',sleep_expected:'Сон ожидается',waking:'Пробуждается',attention:'Требует внимания',unknown:'Ожидает агента',resolved:'Устранён',human:'Передан человеку',queued:'Одобрено',running:'Исполняется',verify:'Проверяется',succeeded:'Подтверждено',failed:'Не устранён',cancelled:'Отменено'};
 try{sessionStorage.removeItem('labwatch_key')}catch{}
 for(const el of document.querySelectorAll('.brand-symbol'))el.innerHTML=ico('brand');
-$('#add-device').innerHTML=ico('plus')+' Добавить устройство';$('#logout').innerHTML=ico('logout')+' Выйти';
+$('#add-device').innerHTML='<span class="plus-icon" aria-hidden="true"></span>Добавить устройство';$('#logout').innerHTML=ico('logout')+' Выйти';
 let generation=0,token='', lastActivity=Date.now(), lastPointer=0, snap=null, page='overview', selectedIncident=null, detailExplanation=null, busy=false, loading=null, refreshed=false;
 let config={room:'Кабинет A',required:4,battery:30}, readyResult=null, filter='', onlyOpen=true, registerData={device_code:'',label:'',room:'Кабинет A'}, simData={};
 let toastTimer;
@@ -85,9 +85,11 @@ function render(){
  $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','profile','settings','software'].includes(page));
  $('#connection-text').textContent='';
  window.syncMini?.();
- $('#chat-tools').innerHTML=page==='assistant'?btn('dialogs',ico('history')+' История','','flat btn-sm')+btn('new-chat',ico('write')+' Новый чат','','primary btn-sm'):'';
+ $('#chat-tools').innerHTML=page==='assistant'?btn('dialogs',ico('history')+' История','','flat btn-sm')+btn('new-chat','<span class="plus-icon" aria-hidden="true"></span>Новый чат','','primary btn-sm'):'';
  $('#shell').classList.toggle('chat-layout',page==='assistant');
+ const repairOpen=page==='devices'&&$('#view #repair-hint')?.open;
  $('#view').innerHTML=({summaryView,overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,profile,settings,software,student})[page]();
+ if(repairOpen&&$('#view #repair-hint'))$('#view #repair-hint').open=true;
  if(page==='assistant')positionChat();
  if(selectedIncident!==null&&$('#dialog').open)renderIncident();
 }

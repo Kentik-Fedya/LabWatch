@@ -132,7 +132,7 @@ function inspect(id,live=false){
  (!managed&&!snap.installer?btn('rotate-token','Перевыпустить токен',id,'flat'):'')+(d.connected||d.pair_pending?btn('detach','Отозвать доступ',id,'danger'):'')+btn('remove','Удалить из парка',id,'danger')+
  '</div><p class="small muted">Пауза оставляет только проверку разрешения на сбор. Отзыв остановит связь. Для удаления службы на ПК откройте скачанный установщик ещё раз и подтвердите удаление.</p>':'';
  const meta=[d.windows_version?'Windows: '+e(d.windows_version):'',d.uptime!=null?'Работает: '+uptimeText(d.uptime):'',d.network!=null?'Сеть: '+(d.network?'доступна':'нет'):''].filter(Boolean).join(' · ');
- const software=d.software?.length?'<details><summary>Установленные программы · '+d.software.length+'</summary><p class="small">'+e(d.software.join(', '))+'</p>'+(d.software_at?'<p class="small muted">Снимок · '+dt(d.software_at)+'</p>':'')+'</details>':'';
+ const software=d.software?.length?'<details id="pc-apps"><summary>Установленные программы · '+d.software.length+'</summary><p class="small">'+e(d.software.join(', '))+'</p>'+(d.software_at?'<p class="small muted">Снимок · '+dt(d.software_at)+'</p>':'')+'</details>':'';
  const html=dlgTop(d.label)+'<p class="muted">'+e(id)+' · '+e(d.room)+' · '+(real?(managed?'Агент '+e(d.agent_version):'Реальный ПК'):'Симуляция')+'</p>'+
  (meta?'<p class="small muted">'+meta+'</p>':'')+
  '<div class="detail-grid"><div>Состояние<strong>'+deviceBadge(d)+'</strong></div><div>CPU'+metric(d.cpu)+'</div><div>ОЗУ'+metric(d.ram)+capacity(d.ram_total,d.ram_available)+'</div><div>Диск'+metric(d.disk)+capacity(d.disk_total,d.disk_free)+'</div><div>Заряд<strong>'+batteryMetric(d)+'</strong></div><div>Последний замер<strong>'+dt(d.last_seen)+'</strong></div>'+(real?'<div>Температура<strong>'+(d.temperature!=null?e(Number(d.temperature).toFixed(1))+' °C':'—')+'</strong></div><div>SMART диска<strong>'+e(d.disk_health?smartNames[d.disk_health]||d.disk_health:'—')+'</strong></div>':'')+'</div>'+
@@ -147,7 +147,12 @@ function inspect(id,live=false){
   const activeId=document.activeElement?.id;
   const scroll=$('#dialog').scrollTop;
   const prev=$('#modal-message')?.textContent;
-  $('#dialog-content').innerHTML=html;$('#dialog').scrollTop=scroll;
+  const appsOpen=$('#pc-apps')?.open;
+  const appsFocused=document.activeElement?.matches?.('#pc-apps summary');
+  $('#dialog-content').innerHTML=html;
+  if(appsOpen&&$('#pc-apps'))$('#pc-apps').open=true;
+  if(appsFocused)$('#pc-apps summary')?.focus?.({preventScroll:true});
+  $('#dialog').scrollTop=scroll;
   if(prev)modalInfo(prev,true);
   if(activeButton)$('#dialog-content [data-action="'+activeButton+'"]')?.focus?.({preventScroll:true});
   else if(activeId)$('#'+activeId)?.focus?.({preventScroll:true})
