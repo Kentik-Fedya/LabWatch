@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, Header, Depends, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from .store import Store, Fault, digest
 from . import portal,software,lending,panel
 from .assistant import ModelSettings
@@ -61,7 +61,20 @@ class SystemEvents(Body):
  restarts:int|None=Field(default=None,ge=0,le=30,strict=True)
  disk:int|None=Field(default=None,ge=0,le=30,strict=True)
  crashes:int|None=Field(default=None,ge=0,le=30,strict=True)
+ByteCount=Annotated[int,Field(strict=True,ge=0,le=2**53-1)]
 class Telemetry(Body):
+ ram_total:ByteCount|None=None
+ ram_available:ByteCount|None=None
+ disk_total:ByteCount|None=None
+ disk_free:ByteCount|None=None
+
+ @model_validator(mode="after")
+ def check_capacity(self):
+  for total,free in ((self.ram_total,self.ram_available),(self.disk_total,self.disk_free)):
+   if total is None and free is None:continue
+   if not total or free is None or free>total:raise ValueError("Некорректный объём памяти или диска")
+  return self
+
  agent_version:Annotated[str,Field(pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")]|None=None
  windows_version:Annotated[str,Field(min_length=1,max_length=100,pattern=r"^[^\x00-\x1f<>]{1,100}$")]|None=None
  uptime:Annotated[int,Field(ge=0,le=2000000000,strict=True)]|None=None

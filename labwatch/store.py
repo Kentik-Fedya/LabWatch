@@ -108,7 +108,8 @@ class Store:
    # Additive migration; transaction serializes concurrent gateway/panel startup.
    with self.tx() as c:
     columns={r["name"] for r in c.execute("PRAGMA table_info(devices)")}
-    for name,typ in (("power_hint","TEXT"),("power_at","REAL"),("agent_version","TEXT"),("system_events","TEXT"),("events_at","REAL"),("diagnostic_id","TEXT"),("diagnostic_at","REAL"),("checked_at","REAL"),("paused","INTEGER DEFAULT 0"),("control_at","REAL"),("paired_at","REAL"),("retired_at","REAL"),("windows_version","TEXT"),("uptime","INTEGER"),("network","INTEGER"),("software","TEXT"),("software_at","REAL"),("temperature","REAL"),("disk_health","TEXT")):
+    for name,typ in (("power_hint","TEXT"),("power_at","REAL"),("agent_version","TEXT"),("system_events","TEXT"),("events_at","REAL"),("diagnostic_id","TEXT"),("diagnostic_at","REAL"),("checked_at","REAL"),("paused","INTEGER DEFAULT 0"),("control_at","REAL"),("paired_at","REAL"),("retired_at","REAL"),("windows_version","TEXT"),("uptime","INTEGER"),("network","INTEGER"),("software","TEXT"),("software_at","REAL"),("temperature","REAL"),("disk_health","TEXT"),
+                     ("ram_total","INTEGER"),("ram_available","INTEGER"),("disk_total","INTEGER"),("disk_free","INTEGER")):
      if name not in columns:c.execute("ALTER TABLE devices ADD COLUMN "+name+" "+typ)
  def close(self):
   with self.lock: self.db.close()
@@ -261,7 +262,7 @@ class Store:
     power_at=NULL,power_hint=NULL,enabled=0,agent_version=NULL,diagnostic_id=NULL,diagnostic_at=NULL,
     events_at=NULL,checked_at=NULL,system_events=NULL,high_count=0,low_count=0,cpu=NULL,ram=NULL,
     windows_version=NULL,uptime=NULL,network=NULL,software=NULL,software_at=NULL,temperature=NULL,disk_health=NULL,
-    disk=NULL,battery=NULL,charging=NULL,cache_ok=NULL,retired_at=? WHERE id=?""",(now if remove else None,id))
+    ram_total=NULL,ram_available=NULL,disk_total=NULL,disk_free=NULL,disk=NULL,battery=NULL,charging=NULL,cache_ok=NULL,retired_at=? WHERE id=?""",(now if remove else None,id))
   c.execute("UPDATE incidents SET resolved=?,updated=?,note='Привязка агента прекращена' WHERE device_id=? AND resolved IS NULL",(now,now,id))
   self._log(c,actor,"removed" if remove else "detached",id,"Устройство удалено из парка" if remove else "Доступ агента отозван")
  def edit_device(self,id,label,room,actor):
@@ -480,7 +481,8 @@ class Store:
   # Hardware values describe the current sample only: keep the newest reading and
   # clear the field when the agent could not read it this time, so stale SMART or
   # thermal data never outlives the device that reported it.
-  c.execute("UPDATE devices SET temperature=?,disk_health=? WHERE id=?",(s.get("temperature"),s.get("disk_health"),id))
+  c.execute("UPDATE devices SET temperature=?,disk_health=?,ram_total=?,ram_available=?,disk_total=?,disk_free=? WHERE id=?",
+   (s.get("temperature"),s.get("disk_health"),s.get("ram_total"),s.get("ram_available"),s.get("disk_total"),s.get("disk_free"),id))
   diagnostic=d["diagnostic_id"]
   if diagnostic and now-d["diagnostic_at"]>=60:diagnostic=None
   if diagnostic and s.get("diagnostic_id")==diagnostic and s.get("system_events") is not None:
@@ -604,6 +606,7 @@ class Store:
    "state":state,"fresh":fresh,"issued":bool(loan),"readiness_reason":reason,"power_hint":d["power_hint"],"power_at":d["power_at"],
    "last_battery":d["battery"] if d["last_seen"] is not None else None,
    "last_charging":bool(d["charging"]) if d["last_seen"] is not None and d["charging"] is not None else None,"cpu":d["cpu"] if fresh else None,
+   **{k:d[k] if fresh else None for k in ("ram_total","ram_available","disk_total","disk_free")},
    "ram":d["ram"] if fresh else None,"disk":d["disk"] if fresh else None,"battery":d["battery"] if fresh else None,
    "charging":bool(d["charging"]) if fresh and d["charging"] is not None else None,"enabled":bool(d["enabled"]),
    "cache_ok":bool(d["cache_ok"]) if fresh and d["cache_ok"] is not None else None,"sim_mode":d["sim_mode"] if d["kind"]=="sim" else None}

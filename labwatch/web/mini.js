@@ -3,11 +3,7 @@
  const root=document.createElement('div');
  root.id='companion';root.hidden=true;
  $('#shell').append(root);
- const face='<svg aria-hidden="true" viewBox="0 0 56 56"><g fill="currentColor">'+
- Array.from({length:28},(_,i)=>{
- const a=i/28*2*Math.PI,r=21+2*Math.sin(3*a);
- return '<circle cx="'+(28+r*Math.cos(a))+'" cy="'+(28+r*Math.sin(a))+'" r="'+(1.35+.65*Math.cos(a*2))+'"/>'
- }).join('')+'</g><g class="blink" fill="currentColor"><rect x="19" y="22" width="5" height="11" rx="3"/><rect x="32" y="22" width="5" height="11" rx="3"/></g></svg>';
+ const face=rayFace;
  root.innerHTML='<button id="orb" aria-label="Мини-чат с Лучом" aria-controls="mini" aria-expanded="false">'+face+'</button>'+
  '<section hidden id="mini" aria-label="Быстрый чат"><header><span class="tiny-face">'+face+'</span><b>Луч</b><button id="expand-mini">Открыть чат</button><button aria-label="Закрыть" id="hide-mini">'+ico('close')+'</button></header>'+
  '<select aria-label="Выбор ПК" id="mini-device"></select><div id="mini-log" role="log" aria-live="polite"></div>'+

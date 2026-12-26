@@ -60,17 +60,21 @@ function accountRows(){
 function showKey(r){
  showDialog(dlgTop('Личный ключ · '+r.id)+'<p>'+(r.role==='student'?'Ученику будут видны только его выдачи.':r.role==='director'?'Доступна только сводка.':'Куратор может управлять техникой и аккаунтами.')+' Скопируйте ключ сейчас и передайте лично. Повторно он не отображается.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg)
 }
-function settings(){
+function profile(){
  const colors=Object.entries(themes).map(([v,title])=>'<button class="swatch swatch-'+v+'" type="button" data-action="theme" data-id="'+v+'" aria-pressed="'+(v===snap.theme)+'"><span></span>'+title+'</button>').join('');
- const style=panel('Оформление','<div class="panel-body"><p class="muted">Тема сохраняется для вашего аккаунта.</p><div class="swatches">'+colors+'</div></div>');
+ const style=panel('Оформление','<div class="panel-body"><p class="muted">Тема вашего кабинета</p><div class="swatches">'+colors+'</div></div>');
  if(!isAdmin())return style;
+ const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(snap.staff.display||snap.staff.id)+'"></label><label>Роль<input name="title" maxlength="40" placeholder="Куратор" value="'+e(snap.staff.title)+'" aria-describedby="title-note"></label><small class="muted" id="title-note">Здесь меняется только подпись в профиле.</small><button class="secondary">Сохранить</button></form></div>');
+ return '<div class="preferences personal">'+profile+style+'</div>'
+}
+function settings(){
+ if(!isAdmin())return profile();
  const ai=panel('Помощник','<div class="panel-body"><div class="account-row"><div><p class="muted small">Основная модель</p><strong>'+e(modelName(snap.ai_model))+'</strong></div><span class="muted">'+e(snap.ai_provider||'Без API')+'</span></div>'+
   '<p class="small muted">'+(snap.ai_origin==='locked'?'Ключ недоступен. Добавьте его заново.':snap.ai_checked_at?'Последняя проверка · '+dt(snap.ai_checked_at):'Подключение не подтверждено')+'</p>'+
   (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить подключение')+'</div>':'')+'</div>');
- const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(snap.staff.display||snap.staff.id)+'"></label><label>Роль<input name="title" maxlength="40" placeholder="Куратор" value="'+e(snap.staff.title)+'" aria-describedby="title-note"></label><small class="muted" id="title-note">Название роли не меняет права доступа.</small><button class="secondary">Сохранить</button></form></div>');
  const people=panel('Аккаунты','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Права доступа<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option>'+(ownerAccount()?'<option value="director">Наблюдатель</option>':'')+'</select></label><label>Имя<input name="display" maxlength="60" required autocomplete="off"></label></div>'+
  '<div class="form-row"><label>Логин<input name="username" maxlength="32" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="ivan08" autocomplete="off"></label><label>Пароль<input name="password" type="password" required minlength="10" maxlength="128" placeholder="От 10 символов" autocomplete="new-password"></label></div><button class="primary">Создать аккаунт</button></form><div id="members">'+accountRows()+'</div></div>');
- return '<div class="preferences"><div>'+profile+style+ai+'</div>'+people+'</div>'
+ return '<div class="preferences management">'+people+ai+'</div>'
 }
 function software(){
  const status={waiting:'Ждёт на ПК',manual:'Вручную',running:'Устанавливается',finished:'WinGet завершён',verified:'Проверено',cancelled:'Отменено',expired:'Срок истёк',unconfirmed:'Нет результата',declined:'Отклонено',failed:'Ошибка установки'};
@@ -92,7 +96,7 @@ function assistant(){
  desk.mode=snap.ai_model?'main':'local';
  const empty=!desk.history.length&&!desk.aiWait;
  const examples=selected?['Проверь '+selected,'Покажи ошибки '+selected]:snap.devices.length?['Какие ноутбуки готовы к выдаче?','Проверь все ПК']:['Как подключить ноутбук?','Как выдать ноутбук ученику?'];
- const intro='<div class="chat-welcome"><h2>'+(selected?'Что узнать о '+e(selected)+'?':'Чем помочь?')+'</h2></div>';
+ const intro='<div class="chat-welcome"><span class="ray">'+rayFace+'</span><h2>'+(selected?'Что узнать о '+e(selected)+'?':'Чем помочь?')+'</h2></div>';
  const prompts='<div class="prompts">'+examples.map(q=>btn('suggest',e(q),q,'suggestion')).join('')+'</div>';
  const context=snap.devices.length||selected?'<header class="context-bar"><div>'+ico('devices')+'<select id="assistant-device" aria-label="Выбрать ноутбук" '+(desk.aiWait?'disabled':'')+'>'+targets+'</select></div>'+
  (selected?btn('device','Карточка ПК',selected,'link-button btn-sm'):'')+'</header>':'';
@@ -262,7 +266,7 @@ function handlePortal(a,id,t){
  if(!['dialogs','open-chat','delete-chat','theme','revoke-account','rotate-account','approve-app','verify-app','cancel-app'].includes(a))return false;
  actionWork(async()=>{
   if(a==='theme'){
-   const r=await json('/api/preferences',{theme:id});snap.theme=r.theme;applyTheme(r.theme);notify('Тема сохранена');return
+   const r=await json('/api/preferences',{theme:id});snap.theme=r.theme;applyTheme(r.theme);document.querySelectorAll('.swatch').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.id===r.theme)));notify('Тема сохранена');return
   }
   if(a==='dialogs'){await dialogList();return}
   if(a==='open-chat'){

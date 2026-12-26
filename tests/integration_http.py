@@ -29,7 +29,8 @@ def run():
             pyagent=subprocess.run([sys.executable,'agent.py','--server',f'http://127.0.0.1:{port}','--device','PY-01','--once'],
                 cwd=ROOT,env={**os.environ,"LOCALAPPDATA":tmp},input=local+"\n",text=True,timeout=20,capture_output=True)
             assert pyagent.returncode==0 and "Sample accepted: True" in pyagent.stdout,"Legacy agent failed"
-            assert any(d["id"]=="PY-01" and d["fresh"] for d in db.snapshot()["devices"])
+            pc=next(d for d in db.snapshot()["devices"] if d["id"]=="PY-01")
+            assert pc["fresh"] and 0<=pc["ram_available"]<=pc["ram_total"] and 0<=pc["disk_free"]<=pc["disk_total"]
             print("PASS one real Python agent sample over localhost (no Windows service)")
             config=dict(origin=f'http://127.0.0.1:{port}',admin=admin,device=device,code=sticker(db,'QA-08'))
             subprocess.run(['node','tests/integration_http.js'],input=json.dumps(config),cwd=ROOT,text=True,timeout=30,check=True)

@@ -41,6 +41,12 @@ def main():
                 expect(p.locator("#shell")).to_be_visible(timeout=6000)
                 p.locator("#orb").click()
                 expect(p.locator("#mini-device")).not_to_be_visible()
+                def centered(selector):
+                    assert p.locator(selector).evaluate("""el=>{
+                        const a=el.getBoundingClientRect(),b=el.querySelector('svg').getBoundingClientRect();
+                        return Math.abs(a.x+a.width/2-b.x-b.width/2)<1 && Math.abs(a.y+a.height/2-b.y-b.height/2)<1
+                    }"""),selector
+                centered("#mini-form button")
                 p.locator("#mini-text").fill("Черновик")
                 p.locator("#expand-mini").click()
                 expect(p.locator("#ask-text")).to_have_value("Черновик")
@@ -64,13 +70,13 @@ def main():
                     assert p.url.rstrip("/")==origin
                     expect(p.locator("#shell")).to_be_visible()
                     if native:
-                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.8.exe install")
-                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.8.exe check")
+                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.8.9.exe install")
+                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.8.9.exe check")
                         expect(p.locator("#pair-status")).to_contain_text("До истечения кода",timeout=6000)
                         with p.expect_download() as downloaded:
                             p.locator("dialog [data-action=installer]").click()
                         attachment=downloaded.value
-                        assert attachment.suggested_filename=="LabWatch-0.8.8.exe"
+                        assert attachment.suggested_filename=="LabWatch-0.8.9.exe"
                         blob=attachment.path().read_bytes()
                         attachment.delete()
                         binary=(ROOT/"LabWatch.exe").read_bytes()
@@ -97,7 +103,7 @@ def main():
                 agent=register("qa-01")
                 print("PASS login rejection + authorized login + lowercase device ID and registration",flush=True)
                 def sample(**kwargs):
-                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.8","cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
+                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.8.9","ram_total":8<<30,"ram_available":3<<30,"disk_total":256<<30,"disk_free":96<<30,"cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
                 request("/api/agent/QA-01/telemetry",agent,sample())
                 import sqlite3
                 expect(p.locator("#nav [data-page=checkout]")).to_have_count(0)
@@ -178,6 +184,8 @@ def main():
                 request("/api/agent/QA-01/telemetry",agent,sample(diagnostic_id=code,system_events={"disk":2,"restarts":0,"crashes":None}))
                 expect(p.locator("dialog")).to_contain_text("Получен ответ на запрос",timeout=7000)
                 expect(p.locator("dialog")).to_contain_text("Ошибки диска")
+                expect(p.locator("dialog")).to_contain_text("Доступно 3 из 8 ГиБ")
+                expect(p.locator("dialog")).to_contain_text("Доступно 96 из 256 ГиБ")
                 p.locator("dialog [data-action=pause]").click()
                 expect(p.locator("dialog")).to_contain_text("Возобновить сбор")
                 assert request("/api/agent/QA-01/control",agent,{})["paused"]
@@ -275,13 +283,15 @@ def main():
                 expect(p.locator("#nav [data-page=team]")).to_have_count(0)
                 navigate("Настройки")
                 expect(p.locator("#budget-form")).to_have_count(0)
+                expect(p.locator("#profile-form")).to_have_count(0)
+                navigate("Профиль")
                 p.locator("#profile-form [name=display]").fill("Тест")
                 p.locator("#profile-form [name=title]").fill("Директор")
                 p.locator("#profile-form button").click()
                 expect(p.locator("#subtitle")).to_contain_text("Тест")
                 expect(p.locator("#subtitle")).to_contain_text("Директор")
                 expect(p.locator("[data-action=director-mode]")).to_have_count(0)
-                expect(p.locator("#member-form")).to_be_visible()
+                expect(p.locator("#member-form")).to_have_count(0)
                 idle()
                 p.locator("#orb").click()
                 p.locator("#mini-text").fill("Сколько устройств?")
@@ -293,6 +303,7 @@ def main():
                     p.locator("[data-action=theme][data-id="+color+"]").click()
                     expect(p.locator("html")).to_have_attribute("data-theme",color)
                     idle()
+                navigate("Настройки")
                 def create_user(role,name):
                     p.locator("#member-form select").select_option(role)
                     p.locator("#member-form [name=username]").fill(name)
@@ -308,13 +319,14 @@ def main():
                 print("PASS theme switching, no employee chat and role-specific credentials",flush=True)
                 for width in (1440,1024,390,350):
                     p.set_viewport_size({"width":width,"height":844})
-                    for title in ["Обзор","Устройства","Агенты","Инциденты","Готовность","Установки","Настройки","Помощник","Журнал"]:
+                    for title in ["Обзор","Устройства","Агенты","Инциденты","Готовность","Установки","Профиль","Настройки","Помощник","Журнал"]:
                         navigate(title)
                         expect(p.locator("#page-title")).to_have_text(title)
                         assert p.evaluate("document.documentElement.scrollWidth <= window.innerWidth+1"),(width,title)
                         if title=="Помощник":
                             expect(p.locator("#ask-text")).to_be_visible()
                             expect(p.locator(".composer .send")).to_be_in_viewport()
+                            centered(".composer .send")
                             assert p.evaluate("""() => {
                                 const rect=s=>document.querySelector(s).getBoundingClientRect();
                                 const a=rect('.conversation'),b=rect('#assistant-form'),c=rect('.send');
@@ -322,7 +334,7 @@ def main():
                             }"""),width
                         if title=="Настройки":
                             expect(p.locator("#member-form")).to_be_visible()
-                print("PASS nine pages at four desktop, tablet and mobile widths",flush=True)
+                print("PASS ten pages at four desktop, tablet and mobile widths",flush=True)
                 navigate("Агенты")
                 p.locator(".agent-row [data-action=device][data-id=QA-01]").click()
                 p.locator("dialog [data-action=detach]").click()
@@ -390,6 +402,8 @@ def main():
             result=subprocess.run(cmd,input=agent2+"\n",text=True,env=aenv,capture_output=True,timeout=20)
             assert result.returncode==0,result.stderr
             assert "Sample accepted: True" in result.stdout
+            pc=next(x for x in request("/api/state",admin)["devices"] if x["id"]=="QA-02")
+            assert 0<=pc["ram_available"]<=pc["ram_total"] and 0<=pc["disk_free"]<=pc["disk_total"]
             print("PASS actual agent sends one real sample; no service installation",flush=True)
         finally:
             proc.terminate();proc.wait(timeout=10)

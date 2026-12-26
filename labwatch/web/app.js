@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={...uiIcons,sim:'<path d="M9 3h6m-5 0v7L4 20h16l-6-10V3M7 15h10"/>'};
 const ico=name=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(icons[name]||icons.incidents)+'</svg>';
-const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','nodes'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistantNew'],['software','Установки','software'],['settings','Настройки','settings'],['sim','Тестовый стенд','sim']];
+const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','nodes'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistantNew'],['software','Установки','software'],['profile','Профиль','person'],['settings','Настройки','settings'],['sim','Тестовый стенд','sim']];
 const states={paused:'Пауза',ready:'Готов',issued:'Выдан',offline:'Нет связи',sleep_expected:'Сон ожидается',waking:'Пробуждается',attention:'Требует внимания',unknown:'Ожидает агента',resolved:'Устранён',human:'Передан человеку',queued:'Одобрено',running:'Исполняется',verify:'Проверяется',succeeded:'Подтверждено',failed:'Не устранён',cancelled:'Отменено'};
 try{sessionStorage.removeItem('labwatch_key')}catch{}
 for(const el of document.querySelectorAll('.brand-symbol'))el.innerHTML=ico('brand');
@@ -82,12 +82,12 @@ function render(){
  navEl.scrollLeft=previousScroll;
  $('#page-title').textContent=items.find(x=>x[0]===page)?.[1]||(page==='checkout'?'История выдач':'Обзор');
  $('#subtitle').innerHTML=ico('person')+'<span>'+e(snap.staff.title||(director?'Наблюдатель':curator?'Куратор':'Ученик'))+'<small>'+e(snap.staff.display||snap.staff.id)+'</small></span>';
- $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','settings','software'].includes(page));
+ $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','profile','settings','software'].includes(page));
  $('#connection-text').textContent='';
  window.syncMini?.();
  $('#chat-tools').innerHTML=page==='assistant'?btn('dialogs',ico('history')+' История','','flat btn-sm')+btn('new-chat',ico('write')+' Новый чат','','primary btn-sm'):'';
  $('#shell').classList.toggle('chat-layout',page==='assistant');
- $('#view').innerHTML=({summaryView,overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,settings,software,student})[page]();
+ $('#view').innerHTML=({summaryView,overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,profile,settings,software,student})[page]();
  if(page==='assistant')positionChat();
  if(selectedIncident!==null&&$('#dialog').open)renderIncident();
 }
@@ -109,7 +109,7 @@ async function refresh(force=false){
   try{
    const next=await json('/api/state');if(startedToken!==token)return;
    snap=next;$('#connection-dot').classList.remove('disconnected');
-   if(!refreshed||force||(!['assistant','settings','software'].includes(page)&&canRefreshView())){render();refreshed=true}
+   if(!refreshed||force||(!['assistant','profile','settings','software'].includes(page)&&canRefreshView())){render();refreshed=true}
    else if(selectedIncident!==null&&$('#dialog').open&&!busy)renderIncident();
    $('#connection-text').textContent='';updateDesk();openShell();window.syncMini?.();autoReview()
   }catch(err){

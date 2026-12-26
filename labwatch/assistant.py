@@ -251,6 +251,12 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
             summary=" · ".join(f"{label} {device[k]:.0f}%" for k,label in
               (("cpu","CPU"),("ram","RAM"),("disk","Диск"),("battery","Заряд")) if device[k] is not None)
             local.append(f"{device_id} · {summary}")
+            for label,total,free in (("ОЗУ","ram_total","ram_available"),("Диск","disk_total","disk_free")):
+                if device.get(total) and device.get(free) is not None:
+                    line=f"{label} · доступно {device[free]/2**30:.1f} из {device[total]/2**30:.1f} ГиБ"
+                    local.append(line)
+                    context["device"][total+"_gib"]=round(device[total]/2**30,2)
+                    context["device"][free+"_gib"]=round(device[free]/2**30,2)
             if device["charging"] is not None:
                 local.append("Питание подключено." if device["charging"] else "Работает от батареи.")
         else:

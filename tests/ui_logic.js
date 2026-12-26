@@ -77,7 +77,7 @@ console.log('PASS: terminal command UI, model version gate, temperature and SMAR
  assert.match(run('devices()'),/Подготовить файл/);
  await handleClick(click);
  assert.deepEqual(requests.filter(x=>x.path==='/api/devices').at(-1).body,{id:'QA-03',label:'Test',room:'QA',pair:true,allow_repair:false});
- assert.match(get('#dialog-content').innerHTML,/Скачать LabWatch-0.8.8.exe/);
+ assert.match(get('#dialog-content').innerHTML,/Скачать LabWatch-0.8.9.exe/);
  assert.doesNotMatch(get('#dialog-content').innerHTML,/one-time|staff-key/);
  run("hideDialog();snap.devices=[{id:'QA-03',label:'Test',room:'QA',state:'ready',kind:'real',fresh:true,agent_version:'0.7.0',connected:true}];inspect('QA-03')");
  assert.match(get('#dialog-content').innerHTML,/Приостановить сбор/);

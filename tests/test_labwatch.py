@@ -31,6 +31,21 @@ class API(unittest.TestCase):
  def tel(self,auth,id="REAL-1",s=None):return self.post(f"/api/agent/{id}/telemetry",s or sample(),auth)
  def inc(self,id,kind):
   return next(i for i in self.state()["incidents"] if i["device_id"]==id and i["kind"]==kind and i["resolved"] is None)
+ def test_capacity_roundtrip(self):
+  auth=self.reg()
+  def device():return next(d for d in self.state()["devices"] if d["id"]=="REAL-1")
+  values=dict(ram_total=8<<30,ram_available=3<<30,disk_total=256<<30,disk_free=0)
+  for bad in (dict(ram_total=1),dict(disk_free=2),dict(ram_total=1,ram_available=2),
+              dict(disk_total=0,disk_free=0),dict(ram_total=8,ram_available=False)):
+   self.assertEqual(self.tel(auth,s=sample(**bad)).status_code,422)
+  self.assertEqual(self.tel(auth,s=sample(**values)).status_code,200)
+  d=device()
+  self.assertEqual({k:d[k] for k in values},values)
+  self.clock.advance(180)
+  self.assertTrue(all(device()[k] is None for k in values))
+  self.assertEqual(self.tel(auth,s=sample()).status_code,200)
+  self.assertTrue(all(device()[k] is None for k in values))
+  self.assertEqual(device()["ram"],40)
  def test_01_demo_exact(self):
   self.assertEqual(self.state()["counts"],{"total":6,"ready":3,"issued":1,"incidents":2})
  def test_02_unauthorized_and_privacy(self):

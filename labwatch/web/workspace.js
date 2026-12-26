@@ -18,7 +18,7 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.8')+'.exe';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.9')+'.exe';
  const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
@@ -131,11 +131,13 @@ function inspect(id,live=false){
  (snap.installer?btn('pair-new','Подключить заново',id):'')+
  (!managed&&!snap.installer?btn('rotate-token','Перевыпустить токен',id,'flat'):'')+(d.connected||d.pair_pending?btn('detach','Отозвать доступ',id,'danger'):'')+btn('remove','Удалить из парка',id,'danger')+
  '</div><p class="small muted">Пауза оставляет только проверку разрешения на сбор. Отзыв остановит связь. Для удаления службы на ПК откройте скачанный установщик ещё раз и подтвердите удаление.</p>':'';
- const meta=[d.windows_version?'Windows: '+e(d.windows_version):'',d.uptime!=null?'Работает: '+uptimeText(d.uptime):'',d.network!=null?'Сеть: '+(d.network?'доступна':'нет'):'',d.temperature!=null?'Температура: '+e(Number(d.temperature).toFixed(1))+' °C':'',d.disk_health?'SMART: '+e(smartNames[d.disk_health]||d.disk_health):''].filter(Boolean).join(' · ');
+ const meta=[d.windows_version?'Windows: '+e(d.windows_version):'',d.uptime!=null?'Работает: '+uptimeText(d.uptime):'',d.network!=null?'Сеть: '+(d.network?'доступна':'нет'):''].filter(Boolean).join(' · ');
  const software=d.software?.length?'<details><summary>Установленные программы · '+d.software.length+'</summary><p class="small">'+e(d.software.join(', '))+'</p>'+(d.software_at?'<p class="small muted">Снимок · '+dt(d.software_at)+'</p>':'')+'</details>':'';
  const html=dlgTop(d.label)+'<p class="muted">'+e(id)+' · '+e(d.room)+' · '+(real?(managed?'Агент '+e(d.agent_version):'Реальный ПК'):'Симуляция')+'</p>'+
  (meta?'<p class="small muted">'+meta+'</p>':'')+
- '<div class="detail-grid"><div>Состояние<strong>'+deviceBadge(d)+'</strong></div><div>CPU'+metric(d.cpu)+'</div><div>RAM'+metric(d.ram)+'</div><div>Диск'+metric(d.disk)+'</div><div>Заряд<strong>'+batteryMetric(d)+'</strong></div><div>Последний замер<strong>'+dt(d.last_seen)+'</strong></div>'+(real?'<div>Температура<strong>'+(d.temperature!=null?e(Number(d.temperature).toFixed(1))+' °C':'—')+'</strong></div><div>SMART диска<strong>'+e(d.disk_health?smartNames[d.disk_health]||d.disk_health:'—')+'</strong></div>':'')+'</div>'+
+ '<div class="detail-grid"><div>Состояние<strong>'+deviceBadge(d)+'</strong></div><div>CPU'+metric(d.cpu)+'</div><div>ОЗУ'+metric(d.ram)+capacity(d.ram_total,d.ram_available)+'</div><div>Диск'+metric(d.disk)+capacity(d.disk_total,d.disk_free)+'</div><div>Заряд<strong>'+batteryMetric(d)+'</strong></div><div>Последний замер<strong>'+dt(d.last_seen)+'</strong></div>'+(real?'<div>Температура<strong>'+(d.temperature!=null?e(Number(d.temperature).toFixed(1))+' °C':'—')+'</strong></div><div>SMART диска<strong>'+e(d.disk_health?smartNames[d.disk_health]||d.disk_health:'—')+'</strong></div>':'')+'</div>'+
+ (real&&!d.fresh?'<p class="small muted">Нет свежего замера. Проверьте питание и связь с агентом.</p>':
+  real&&d.ram_total==null?'<p class="small muted">Агент не передал объём ОЗУ. Для показателей в ГиБ нужна версия 0.8.9 или новее.</p>':'')+
  (d.fresh&&d.charging!=null?'<p>'+(d.charging?'Питание подключено':'Работает от батареи')+'</p>':'')+software+
  (d.readiness_reason?'<p class="note">'+e(d.readiness_reason)+'</p>':'')+
  (pending?'<p class="note">'+e(pending)+'</p>':'')+evs+
@@ -228,7 +230,7 @@ function deskSubmit(f,formID){
    await loadPane('settings');return
   }
   if(formID==='profile-form'){
-   await json('/api/profile',{display:value('display'),title:value('title')});notify('Профиль сохранён');await loadPane('settings');return
+   await json('/api/profile',{display:value('display'),title:value('title')});notify('Профиль сохранён');return
   }
   if(formID==='member-form'){
    if(value('role')==='curator'&&!confirm('Выдать полный доступ к управлению всей техникой и настройкам?'))return;

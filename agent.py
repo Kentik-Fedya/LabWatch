@@ -89,7 +89,7 @@ def windows_metrics(root):
   if power.percent<=100:battery=float(power.percent)
   if power.ac in (0,1):charging=bool(power.ac)
  disk=shutil.disk_usage(str(root.anchor or root))
- return cpu,float(memory.load),100*disk.used/disk.total,battery,charging
+ return cpu,float(memory.load),100*disk.used/disk.total,battery,charging,memory.totalPhys,memory.availPhys,disk
 
 def load_managed_config(path):
  p=Path(path)
@@ -173,14 +173,16 @@ class PowerMonitor:
 def collect(root,enabled):
  if psutil is None:
   if os.name!="nt":raise OSError("psutil required on this platform")
-  cpu,ram,disk,bat,charging=windows_metrics(root)
+  cpu,ram,disk,bat,charging,ram_total,ram_available,volume=windows_metrics(root)
  else:
   try:battery=psutil.sensors_battery() if hasattr(psutil,"sensors_battery") else None
   except (OSError,NotImplementedError,psutil.Error):battery=None
   if battery and not 0<=battery.percent<=100:battery=None
-  cpu=psutil.cpu_percent(interval=.25);ram=psutil.virtual_memory().percent;disk=psutil.disk_usage(str(root.anchor or root)).percent
+  cpu=psutil.cpu_percent(interval=.25);mem=psutil.virtual_memory();volume=psutil.disk_usage(str(root.anchor or root))
+  ram,ram_total,ram_available,disk=mem.percent,mem.total,mem.available,volume.percent
   bat=battery.percent if battery else None;charging=battery.power_plugged if battery else None
  return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"cpu":cpu,"ram":ram,"disk":disk,"battery":bat,"charging":charging,
+  "ram_total":ram_total,"ram_available":ram_available,"disk_total":volume.total,"disk_free":volume.free,
   "cache_ok":cache_ok(root),"remediation_enabled":enabled}
 def main():
  p=argparse.ArgumentParser(description="LabWatch explicit local agent")

@@ -159,16 +159,17 @@ func measure(dir string,repair bool)(map[string]any,error){
  i1,t1,ok2:=times()
  if !ok||!ok2||t1<=t0{return nil,errors.New("Не удалось измерить загрузку CPU")}
  cpu:=100-100*float64(i1-i0)/float64(t1-t0)
- var memory struct{Size,Load uint32;Fields [7]uint64}
+ var memory struct{Size,Load uint32;TotalPhys,AvailPhys uint64;Other [5]uint64}
  memory.Size=uint32(unsafe.Sizeof(memory))
  r,_,_:=memFn.Call(uintptr(unsafe.Pointer(&memory)))
  if r==0{return nil,errors.New("Нет данных о памяти")}
  var avail,total,free uint64
  vol,_:=windows.UTF16PtrFromString(filepath.VolumeName(dir)+"\\")
- if err:=windows.GetDiskFreeSpaceEx(vol,&avail,&total,&free);err!=nil||total==0{return nil,errors.New("Нет данных о диске")}
+ if err:=windows.GetDiskFreeSpaceEx(vol,&avail,&total,&free);err!=nil||total==0||free>total{return nil,errors.New("Нет данных о диске")}
  data:=map[string]any{"agent_version":version,"sample_id":nonce(),"measured_at":time.Now().Unix(),
   "cpu":max(0.0,min(cpu,100.0)),"ram":memory.Load,"disk":100*float64(total-free)/float64(total),
   "cache_ok":cacheOK(dir),"remediation_enabled":repair,"network":networkUp()}
+ addCapacity(data,memory.TotalPhys,memory.AvailPhys,total,free)
  if v:=windowsVersion();v!=""{data["windows_version"]=v}
  if seconds,ok:=uptimeSeconds();ok{data["uptime"]=seconds}
  var power struct{ AC,Flag,Percent,Reserved byte;Remaining,Full uint32 }
@@ -181,4 +182,3 @@ func measure(dir string,repair bool)(map[string]any,error){
  if temp!=nil{data["temperature"]=*temp}
  return data,nil
 }
-
