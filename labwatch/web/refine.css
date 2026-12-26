@@ -26,7 +26,11 @@ summary::-webkit-details-marker{display:none}
 .chip span{font-size:12px;opacity:.8;font-variant-numeric:tabular-nums}
 .chips .chip[aria-pressed=true]{background:white;color:var(--strong);box-shadow:0 1px 5px #142c5420}
 .agent-row .badge{margin-left:5px}
-#mini{position:fixed;right:20px;bottom:94px;z-index:26;display:flex;flex-direction:column;gap:12px;background:white;width:min(380px,calc(100vw - 32px));height:min(530px,calc(100dvh - 116px));padding:18px;border:1px solid var(--line);border-radius:22px;box-shadow:0 14px 60px #10264826;animation:appear .18s ease-out}
+#mini{position:fixed;right:20px;--inset:max(18px,env(safe-area-inset-bottom));bottom:var(--inset);z-index:26;display:flex;flex-direction:column;gap:10px;background:white;width:min(380px,calc(100vw - 32px));height:min(500px,calc(100dvh - var(--inset) - 14px));transform-origin:bottom right;animation:mini-enter .23s cubic-bezier(.2,.8,.25,1)}
+@keyframes mini-enter{from{opacity:0;transform:translateY(10px) scale(.975)}to{opacity:1;transform:none}}
+#mini:has(.mini-welcome){height:auto;max-height:calc(100dvh - var(--inset) - 14px)}
+#mini:has(.mini-welcome) #mini-log{flex:0 1 auto}
+#mini header,#mini form,#mini small{flex-shrink:0}
 @keyframes appear{from{transform:translateY(8px);opacity:0}}
 #mini header,#mini form{display:flex;align-items:center;gap:10px}
 #mini header b{font-size:19px;margin-right:auto}
@@ -66,10 +70,9 @@ summary::-webkit-details-marker{display:none}
 .chat-layout .prompts .suggestion{background:var(--paper);font-size:14px;min-height:38px;border-radius:16px;padding:9px 14px;width:auto;color:var(--text);line-height:1.35;transition:background .18s,transform .18s}
 .chat-layout .suggestion:hover{transform:translateY(-2px);background:var(--tint);color:var(--strong)}
 #assistant-form,#mini-form{display:flex;align-items:flex-end;gap:8px;min-width:0;background:white;box-shadow:0 4px 18px #192b4d09;border:1px solid var(--border);padding:8px 8px 8px 16px;border-radius:23px;transition:border-color .2s,box-shadow .2s}
-#assistant-form:focus-within,#mini-form:focus-within{border-color:var(--bar);box-shadow:0 0 0 3px var(--tint)}
+
 #assistant-form textarea,#mini-form textarea{flex:1;min-width:0;display:block;min-height:40px;max-height:150px;padding:8px 0;line-height:24px;font-size:16px;box-shadow:none;border:0;outline:none;resize:none;background:none;border-radius:0}
 #privacy-tip,#mini small{font-size:12px;color:var(--muted);text-align:center;line-height:1.45}
-#mini{padding:14px;gap:10px;height:min(500px,calc(100dvh - 112px))}
 #mini-log{display:flex;flex-direction:column;min-width:0}
 #mini-log>*{flex-shrink:0}
 #mini-log .mini-welcome{margin:auto;white-space:normal;text-align:center;max-width:250px}
@@ -88,7 +91,7 @@ summary::-webkit-details-marker{display:none}
  .chat-layout .prompts .suggestion{font-size:13px;padding:8px 12px}
  .chat-layout #chat-tools button{gap:4px;font-size:13px;padding:8px}
  .chat-layout #chat-tools .ico{display:none}
- #mini{width:calc(100vw - 24px);right:12px;bottom:12px;height:min(500px,calc(100dvh - 24px))}
+ #mini{width:calc(100vw - 24px);right:12px;--inset:max(12px,env(safe-area-inset-bottom))}
  #orb[aria-expanded=true]{visibility:hidden}
  #members .account-row{flex-direction:column;gap:7px}
 }
@@ -102,7 +105,7 @@ summary::-webkit-details-marker{display:none}
 #assistant-form button.send:hover,#mini-form button.primary:hover{background:var(--strong);color:white}
 #assistant-form button:hover svg,#mini-form button:hover svg{transform:none}
 #assistant-form button:active,#mini-form button:active{transform:scale(.94)}
-#subtitle span{min-width:0;overflow-wrap:anywhere}
+#subtitle span{min-width:0}
 @media(max-width:800px){.brand .brand-symbol{width:30px;height:30px;border-radius:10px}.brand .brand-symbol .ico{width:22px;height:22px}}
 
 /* LabWatch • sky, ink and a single bright action */
@@ -121,7 +124,6 @@ summary::-webkit-details-marker{display:none}
 .nav-button{border-radius:14px}
 .nav-button.active,.nav-button.active .ico{background:var(--accent);color:white}
 .nav-button.active .ico{background:none}
-#nav [data-page=profile]{margin-top:12px}
 .panel,.conversation{border-radius:var(--corner);box-shadow:0 3px 11px #0f427905}
 .stats{border:0;gap:10px;background:none;padding:0}
 .stats .stat{min-width:0;padding:clamp(12px,1.3vw,20px);background:white;border:1px solid var(--line);border-radius:var(--corner);transition:border-color .18s,background .18s}
@@ -154,7 +156,7 @@ summary::-webkit-details-marker{display:none}
 .preferences .swatches{display:flex;flex-wrap:wrap}
 .preferences .swatch{flex:1;min-width:104px}
 @media(min-width:1051px){.preferences.management{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
-@media(max-width:900px){#nav [data-page=profile]{margin:0}.stats .stat{gap:4px;font-size:13px}.stats .stat .ico{width:16px;height:16px}}
+@media(max-width:900px){.stats .stat{gap:4px;font-size:13px}.stats .stat .ico{width:16px;height:16px}}
 @media(max-width:480px){.stats{gap:8px}.stats .stat{padding:12px}.detail-grid>div{padding:10px}#toast{bottom:82px}.preferences .stack button{width:100%}}
 
 /* The same 14 x 14 cross in buttons, disclosures and native pickers. */
@@ -209,8 +211,8 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 #mini:has(.mini-welcome) .tiny-face{display:none}
 #mini:has(.mini-welcome){background:linear-gradient(180deg,var(--tint),#fff 72%)}
 #mini header b{font-size:18px;letter-spacing:-.03em}
-#mini #expand-mini{border-radius:24px;padding:8px 12px;color:var(--strong);background:white;border:1px solid var(--line)}
-#mini #expand-mini:hover{border-color:var(--bar)}
+#mini #expand-mini{border-radius:24px;padding:8px 12px;color:var(--strong);background:white;border:0}
+#mini #expand-mini:hover{background:var(--active)}
 #mini{padding:16px;border-radius:25px;box-shadow:0 12px 50px #002e6926}
 #mini-log .mini-welcome{max-width:270px;padding:12px 0}
 #mini-log .mini-welcome b{font-size:23px}
@@ -218,8 +220,10 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 #mini-device,.context-bar select{background-color:white;border:1px solid var(--line);border-radius:24px}
 #mini-device{width:100%;flex-shrink:0}
 #mini-log{min-height:0}
+#mini-device:focus,.context-bar select:focus{border-color:var(--muted)}
+#mini-form textarea{max-height:min(150px,20dvh)}
 #mini-form,#assistant-form{border-radius:29px;box-shadow:0 5px 24px #153d7810}
-#mini-form:focus-within,#assistant-form:focus-within{box-shadow:0 0 0 3px var(--tint),0 6px 24px #153d7812}
+#mini-form:focus-within,#assistant-form:focus-within{border-color:var(--muted);box-shadow:0 6px 24px #153d7812}
 #assistant-form button.send,#mini-form button.primary{background:var(--sun);color:var(--night)}
 #assistant-form:has(textarea:placeholder-shown) button.send,#mini-form:has(textarea:placeholder-shown) button.primary{background:var(--tint);color:var(--strong)}
 #assistant-form button.send:hover,#mini-form button.primary:hover{background:var(--accent);color:white}

@@ -32,7 +32,10 @@ nav{gap:3px;margin-top:32px}
 button[data-page="assistant"]{margin-top:24px}
 button[data-page="assistant"]::before{top:-14px}
 .side-bottom{padding-top:16px}
-#subtitle{border-top:1px solid var(--line);border-radius:0;font-size:14px;font-weight:600;padding-top:18px}
+#subtitle{border-radius:14px;font-size:14px;font-weight:600;min-height:44px}
+#subtitle:hover,#subtitle[aria-current=page]{background:var(--tint);color:var(--strong)}
+#subtitle .account-name,#subtitle small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#subtitle small{margin-top:2px}
 #subtitle small{font-weight:400;font-size:12px}
 .main{padding:26px clamp(22px,2.6vw,46px) 25px}
 .topbar{min-height:42px;margin:0 0 24px}.top-actions{gap:12px}
@@ -115,7 +118,7 @@ button[data-page="assistant"]::before{top:-14px}
 .work-plan p{margin-top:5px}.check-status{color:var(--strong)}
 .composer-area{padding:6px 0 14px}
 .composer{padding:13px 14px 10px 18px;border:1px solid var(--border);border-radius:17px;box-shadow:0 3px 14px #1539660c}
-.composer:focus-within{border-color:var(--bar);box-shadow:0 0 0 3px var(--tint)}
+
 .composer textarea{border:0;display:block;padding:3px 1px;min-height:58px;max-height:170px;resize:none;line-height:1.5;outline:none;font-size:16px;background:transparent}
 .composer>div{display:flex;gap:8px;justify-content:space-between;align-items:center}
 .composer select{max-width:min(65%,290px);color:var(--strong);background:var(--tint);font-size:13px;padding:7px 9px;border-radius:9px}
@@ -134,6 +137,10 @@ button[data-page="assistant"]::before{top:-14px}
  .main{padding:18px 14px}.topbar{margin-bottom:17px}.top-actions{gap:5px}.topbar h1{font-size:26px}
  .topbar .primary{font-size:13px;padding:10px 11px}.table-wrap{overflow:auto}
  input,textarea,select{font-size:16px}
+ .side-bottom{display:flex;align-items:center;gap:4px;margin:0}
+ #subtitle{width:auto;max-width:clamp(80px,28vw,155px);padding:5px 8px;text-align:right}
+ #subtitle .ico,#logout span{display:none}
+ #logout{width:42px;height:44px;justify-content:center;padding:0}
  .chat-layout{display:flex;flex-direction:column;height:100dvh;min-height:0}
  .chat-layout .sidebar{flex-shrink:0}.chat-layout .main{min-height:0;height:auto;flex:1;padding:12px 10px}
  .chat-layout .topbar{margin:0 3px 11px}.chat-layout .topbar h1{font-size:23px}

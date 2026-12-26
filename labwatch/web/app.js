@@ -3,11 +3,11 @@ const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={...uiIcons,sim:'<path d="M9 3h6m-5 0v7L4 20h16l-6-10V3M7 15h10"/>'};
 const ico=name=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(icons[name]||icons.incidents)+'</svg>';
-const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','nodes'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistantNew'],['software','Установки','software'],['profile','Профиль','person'],['settings','Настройки','settings'],['sim','Тестовый стенд','sim']];
+const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','nodes'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistantNew'],['software','Установки','software'],['settings','Настройки','settings'],['sim','Тестовый стенд','sim']];
 const states={paused:'Пауза',ready:'Готов',issued:'Выдан',offline:'Нет связи',sleep_expected:'Сон ожидается',waking:'Пробуждается',attention:'Требует внимания',unknown:'Ожидает агента',resolved:'Устранён',human:'Передан человеку',queued:'Одобрено',running:'Исполняется',verify:'Проверяется',succeeded:'Подтверждено',failed:'Не устранён',cancelled:'Отменено'};
 try{sessionStorage.removeItem('labwatch_key')}catch{}
 for(const el of document.querySelectorAll('.brand-symbol'))el.innerHTML=ico('brand');
-$('#add-device').innerHTML='<span class="plus-icon" aria-hidden="true"></span>Добавить устройство';$('#logout').innerHTML=ico('logout')+' Выйти';
+$('#add-device').innerHTML='<span class="plus-icon" aria-hidden="true"></span>Добавить устройство';$('#logout').innerHTML=ico('logout')+'<span>Выйти</span>';
 let generation=0,token='', lastActivity=Date.now(), lastPointer=0, snap=null, page='overview', selectedIncident=null, detailExplanation=null, busy=false, loading=null, refreshed=false;
 let config={room:'Кабинет A',required:4,battery:30}, readyResult=null, filter='', onlyOpen=true, registerData={device_code:'',label:'',room:'Кабинет A'}, simData={};
 let toastTimer;
@@ -80,8 +80,10 @@ function render(){
  const navEl=$('#nav'),previousScroll=navEl.scrollLeft;
  navEl.innerHTML=items.map(([key,title,icon])=>'<button type="button" class="nav-button '+(page===key?'active':'')+'" data-action="nav" data-page="'+key+'" '+(page===key?'aria-current="page"':'')+'>'+ico(icon)+e(title)+'</button>').join('');
  navEl.scrollLeft=previousScroll;
- $('#page-title').textContent=items.find(x=>x[0]===page)?.[1]||(page==='checkout'?'История выдач':'Обзор');
- $('#subtitle').innerHTML=ico('person')+'<span>'+e(snap.staff.title||(director?'Наблюдатель':curator?'Куратор':'Ученик'))+'<small>'+e(displayName(snap.staff))+'</small></span>';
+ $('#page-title').textContent=items.find(x=>x[0]===page)?.[1]||(page==='profile'?'Профиль':page==='checkout'?'История выдач':'Обзор');
+ const account=$('#subtitle'),role=snap.staff.title||(director?'Наблюдатель':curator?'Куратор':'Ученик');
+ account.innerHTML=ico('person')+'<span><span class="account-name">'+e(displayName(snap.staff))+'</span><small>'+e(role)+'</small></span>';
+ account.ariaCurrent=page==='profile'?'page':null;
  $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','profile','settings','software'].includes(page));
  $('#connection-text').textContent='';
  window.syncMini?.();
@@ -200,6 +202,7 @@ document.addEventListener('click',ev=>{
  const t=ev.target.closest('[data-action]');if(!t)return;
  const a=t.dataset.action,id=t.dataset.id;
  if(a==='submit-form'){ev.preventDefault();return submitWorkflow(t.closest('form'))}
+ if(a==='account'){go(isAdmin()?'profile':'settings');return}
  if(a==='nav'){go(t.dataset.page);return}
  if(a==='nav-devices'){go('devices');return}
  if(lendingAction(a,id))return;

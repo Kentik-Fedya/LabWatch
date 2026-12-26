@@ -34,8 +34,8 @@ const load=async(key)=>{
  const sample=cache_ok=>request('/api/agent/QA-08/telemetry',device,{sample_id:randomUUID().replaceAll('-',''),measured_at:Date.now()/1000,cpu:10,ram:30,disk:25,battery:92,cache_ok,agent_version:'0.8.5',remediation_enabled:true});
  await sample(true);
  const c=await load(admin),s=await load(key);
- assert.equal(c.run("nav.filter(x=>x[0]!=='sim').length"),10);
- for(const name of c.run("nav.map(x=>x[0]).filter(x=>x!=='sim')")){
+ assert.equal(c.run("nav.filter(x=>x[0]!=='sim').length"),9);
+ for(const name of [...c.run("nav.map(x=>x[0]).filter(x=>x!=='sim')"),"profile"]){
   c.run("page='"+name+"';render()");assert.ok(c.html().length>40,name);
   if(name==='assistant')assert.doesNotMatch(c.html(),/reasoning-mode|data-action="ai-settings"/);
   if(name==='profile'){
@@ -44,7 +44,7 @@ const load=async(key)=>{
   if(name==='settings')assert.doesNotMatch(c.html(),/profile-form/);
   if(name==='settings')assert.match(c.html(),/data-action="ai-settings"/);
  }
- assert.doesNotMatch(c.el('#nav').innerHTML,/data-page="checkout"/);
+ assert.doesNotMatch(c.el('#nav').innerHTML,/data-page="(checkout|profile)"/);
  assert.doesNotMatch(s.el('#nav').innerHTML,/agents|software|devices"/);
  await s.run("readSticker(location.origin+'/#take="+code+"')");
  assert.match(s.html(),/QA-08/);

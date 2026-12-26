@@ -48,7 +48,7 @@ def main():
                     assert el.evaluate("async el=>{await el.decode();return el.naturalWidth===344}")
                 plus("#login summary","::before")
                 p.locator("#login summary").click()
-                expect(p.locator("#login details p")).to_be_visible()
+                expect(p.locator("#login details p")).to_contain_text("Ключи только для кураторов")
                 p.locator("#login summary").click()
                 p.locator("#key").fill("wrong")
                 p.locator("#login-form button").click()
@@ -65,6 +65,16 @@ def main():
                         const a=el.getBoundingClientRect(),b=el.querySelector('svg').getBoundingClientRect();
                         return Math.abs(a.x+a.width/2-b.x-b.width/2)<1 && Math.abs(a.y+a.height/2-b.y-b.height/2)<1
                     }"""),selector
+                def check_mini():
+                    assert p.locator("#mini").evaluate("""async el=>{
+                        await Promise.all(el.getAnimations().map(a=>a.finished));
+                        const rect=el.getBoundingClientRect(),bottom=innerHeight-rect.bottom;
+                        return bottom>=0 && bottom<=20 && rect.top>=0 && rect.height<460
+                    }""")
+                check_mini()
+                p.set_viewport_size({"width":350,"height":700})
+                check_mini()
+                p.set_viewport_size({"width":1280,"height":800})
                 centered("#mini-form button")
                 p.locator("#mini-text").fill("Черновик")
                 p.locator("#expand-mini").click()
@@ -80,7 +90,13 @@ def main():
                 expect(p.locator("#assistant-device")).to_have_count(0)
                 p.locator("#ask-text").fill("")
                 print("PASS mini chat draft and no empty PC picker",flush=True)
-                def navigate(title):p.locator("#nav").get_by_role("button",name=title,exact=True).click()
+                expect(p.locator("#nav [data-page=profile]")).to_have_count(0)
+                def navigate(title):
+                    if title=="Профиль":
+                        p.locator("#subtitle").click()
+                        expect(p.locator("#subtitle")).to_have_attribute("aria-current","page")
+                    else:
+                        p.locator("#nav").get_by_role("button",name=title,exact=True).click()
                 def register(device):
                     navigate("Устройства")
                     p.locator("#register-form [name=device_code]").fill(device)
@@ -202,6 +218,8 @@ def main():
                     expect(p.locator("dialog")).not_to_be_visible()
                 idle()
                 navigate("Агенты")
+                p.locator("#agent-filter").focus()
+                expect(p.locator("#agent-filter")).to_have_css("outline-style","none")
                 p.locator("#agent-filter").fill("qa-01")
                 expect(p.locator(".agent-row")).to_have_count(1)
                 p.locator(".agent-row [data-action=diagnose]").click()
@@ -315,8 +333,8 @@ def main():
                 p.locator("#profile-form [name=display]").fill("Тест")
                 p.locator("#profile-form [name=title]").fill("Директор")
                 p.locator("#profile-form button").click()
-                expect(p.locator("#subtitle")).to_contain_text("Тест")
-                expect(p.locator("#subtitle")).to_contain_text("Директор")
+                expect(p.locator("#subtitle .account-name")).to_have_text("Тест")
+                expect(p.locator("#subtitle small")).to_have_text("Директор")
                 expect(p.locator("[data-action=director-mode]")).to_have_count(0)
                 expect(p.locator("#member-form")).to_have_count(0)
                 idle()
@@ -351,6 +369,11 @@ def main():
                 print("PASS theme switching, no employee chat and role-specific credentials",flush=True)
                 for width in (1440,1024,390,350):
                     p.set_viewport_size({"width":width,"height":844})
+                    assert p.locator("#subtitle").evaluate("""el=>{
+                        const name=el.querySelector('.account-name').getBoundingClientRect();
+                        const role=el.querySelector('small').getBoundingClientRect();
+                        return name.height>0 && name.bottom<=role.top && role.right<=innerWidth
+                    }"""),width
                     for title in ["Обзор","Устройства","Агенты","Инциденты","Готовность","Установки","Профиль","Настройки","Помощник","Журнал"]:
                         navigate(title)
                         expect(p.locator("#page-title")).to_have_text(title)

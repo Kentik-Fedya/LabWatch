@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f4f7fb">
 <title>LabWatch — школьная техника</title>
-<link rel="icon" href="/static/mark.svg?v=089c" type="image/svg+xml">
-<link rel="stylesheet" href="/static/style.css?v=089c">
-<script defer src="/static/views.js?v=089c"></script>
-<script defer src="/static/workspace.js?v=089c"></script>
-<link rel="stylesheet" href="/static/portal.css?v=089c">
-<script defer src="/static/portal.js?v=089c"></script>
-<script defer src="/static/lending.js?v=089c"></script>
-<script defer src="/static/app.js?v=089c"></script>
-<link rel="stylesheet" href="/static/refine.css?v=089c">
-<script defer src="/static/mini.js?v=089c"></script></head>
+<link rel="icon" href="/static/mark.svg?v=089d" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css?v=089d">
+<script defer src="/static/views.js?v=089d"></script>
+<script defer src="/static/workspace.js?v=089d"></script>
+<link rel="stylesheet" href="/static/portal.css?v=089d">
+<script defer src="/static/portal.js?v=089d"></script>
+<script defer src="/static/lending.js?v=089d"></script>
+<script defer src="/static/app.js?v=089d"></script>
+<link rel="stylesheet" href="/static/refine.css?v=089d">
+<script defer src="/static/mini.js?v=089d"></script></head>
 <body>
 <div id="login" class="login-view">
  <div class="login-box">
@@ -26,14 +26,14 @@
    <button class="primary" type="submit">Войти</button>
    <div id="login-error" class="form-error" role="alert"></div>
   </form>
-  <details><summary>Как войти?</summary><p>Логин и пароль выдаёт куратор. Ключ вводится без логина.</p></details>
+  <details><summary>Как войти?</summary><p>Ученикам логин и пароль выдаёт куратор. Ключи только для кураторов. Для входа по ключу оставьте логин пустым.</p></details>
  </div>
 </div>
 <div class="shell hidden" id="shell">
  <aside class="sidebar">
   <div class="brand"><span class="brand-symbol"></span>LabWatch</div>
   <nav id="nav" aria-label="Основное меню"></nav>
-  <div class="side-bottom"><span id="subtitle"></span><button id="logout" class="nav-button">Выйти</button></div>
+  <div class="side-bottom"><button id="subtitle" type="button" data-action="account" title="Личные настройки"></button><button id="logout" class="nav-button" aria-label="Выйти">Выйти</button></div>
  </aside>
  <main class="main">
   <header class="topbar"><h1 id="page-title">Обзор</h1>

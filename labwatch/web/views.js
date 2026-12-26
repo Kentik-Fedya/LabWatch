@@ -5,7 +5,7 @@ const uiIcons={
  write:'<path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7M17 3l4 4-10 10-5 1 1-5z"/>',
  nodes:'<rect x="8" y="2" width="8" height="6" rx="2"/><path d="M12 8v5M5 16v-3h14v3"/><rect x="2" y="16" width="6" height="6" rx="2"/><rect x="16" y="16" width="6" height="6" rx="2"/>',
  brand:'<path d="M2.5 5.5 7.25 18.5 12 7.5 16.75 18.5 21.5 5.5" fill="none" stroke="currentColor" style="stroke-width:3.1" stroke-linecap="round" stroke-linejoin="round"/>',
- overview:'<path d="M3 10 12 2l9 8v10a1 1 0 0 1-1 1h-5v-8H9v8H4a1 1 0 0 1-1-1z"/>',
+ overview:'<path d="M3 10.5Q3 9 4.2 8.1L10.2 3.5Q12 2.1 13.8 3.5L19.8 8.1Q21 9 21 10.5V18Q21 21 18 21H15V15.5Q15 14 13.5 14H10.5Q9 14 9 15.5V21H6Q3 21 3 18Z"/>',
  devices:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M3 17h18l2 2a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1z"/>',
  checkout:'<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>',
  readiness:'<circle cx="12" cy="12" r="10"/><path d="m7.5 12 3 3 6-6"/>',
