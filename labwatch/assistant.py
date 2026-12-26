@@ -67,10 +67,11 @@ class ModelSettings:
         self.default=default
         self.advisor=Advisor(default)
         self.operators=operators_for(default)
-        self.guard=threading.Lock()
+        self.guard=threading.RLock()
         self.cipher=None
         self.origin="env" if default else "off"
         self.last_check=None
+        self.last_failure=None
         self.last_attempt=float("-inf")
         if not master:
             return
@@ -81,7 +82,9 @@ class ModelSettings:
         self.cipher=Fernet(base64.urlsafe_b64encode(derived))
         with store.tx() as c:
             c.execute("CREATE TABLE IF NOT EXISTS model_settings (id INTEGER PRIMARY KEY CHECK(id=1), value BLOB NOT NULL)")
+            c.execute("CREATE TABLE IF NOT EXISTS model_response (id INTEGER PRIMARY KEY CHECK(id=1), at REAL NOT NULL, ok INTEGER NOT NULL)")
             row=c.execute("SELECT value FROM model_settings WHERE id=1").fetchone()
+            status=c.execute("SELECT at,ok FROM model_response WHERE id=1").fetchone()
         if row:
             try:
                 payload=json.loads(self.cipher.decrypt(bytes(row[0])))
@@ -94,6 +97,8 @@ class ModelSettings:
                 self.advisor.specialists=keys
                 self.advisor.budget=self.budget
                 self.origin="panel" if saved else "off"
+                if saved and status:
+                    self._set_status(status["at"],status["ok"])
             except (InvalidToken,ValueError,TypeError,Fault):
                 self.origin="locked"
                 self.operators=[]
@@ -102,8 +107,24 @@ class ModelSettings:
 
     @property
     def public(self):
-        return self.advisor.public | (self.budget.state() if self.cipher else {}) | {"ai_origin":self.origin,"ai_checked_at":self.last_check,
+        return self.advisor.public | (self.budget.state() if self.cipher else {}) | {"ai_origin":self.origin,"ai_checked_at":self.last_check,"ai_failed_at":self.last_failure,
                                      "ai_editable":self.cipher is not None,"operators":list(self.operators)}
+
+    def _set_status(self,stamp,ok):
+        self.last_check=stamp if ok else None
+        self.last_failure=None if ok else stamp
+
+    def record_response(self,advisor,result):
+        # Local rules, budget limits and busy responses never contacted the provider.
+        if not result.get("calls") and not result.get("ai"):return
+        with self.guard:
+            if advisor is not self.advisor or not advisor.config:return
+            stamp=self.store.clock()
+            ok=bool(result.get("ai"))
+            if self.origin=="panel":
+                with self.store.tx() as c:
+                    c.execute("INSERT OR REPLACE INTO model_response VALUES(1,?,?)",(stamp,int(ok)))
+            self._set_status(stamp,ok)
 
     def import_roles(self,marker,keys):
         """One-time server-side setup. No retries on rejection and no prompt data."""
@@ -153,7 +174,6 @@ class ModelSettings:
             self.advisor=advisor
             self.operators=names
             self.origin="panel"
-            self.last_check=time.time()
             print("LabWatch roles saved: main=1 consultants=%d incident=%d"%(len(names),int("incident" in good)),flush=True)
 
     def startup_check(self,marker):
@@ -168,21 +188,22 @@ class ModelSettings:
             c.execute("CREATE TABLE IF NOT EXISTS api_check (id INTEGER PRIMARY KEY, marker TEXT, checked REAL, ok INTEGER)")
             row=c.execute("SELECT marker,checked,ok FROM api_check WHERE id=1").fetchone()
             if row and row["marker"]==marker:
-                self.last_check=row["checked"] if row["ok"] else None
+                # The marker prevents a repeat request. It can predate the current credentials.
                 return
             c.execute("INSERT OR REPLACE INTO api_check VALUES (1,?,?,0)",(marker,self.store.clock()))
+        advisor=self.advisor
         models=self.operators if marker.startswith("fleet-") else []
         if live_chat:
             print("LabWatch AI chat configuration:",self.origin,"main",self.advisor.config.model,"consultants",len(self.operators),flush=True)
-            result=self.advisor.chat({"question":"Тестовый пример. У ноутбука заряд 15 процентов. Дай короткий совет перед уроком в одном предложении."},[] if marker.startswith("main-") else self.operators)
+            result=advisor.chat({"question":"Тестовый пример. У ноутбука заряд 15 процентов. Дай короткий совет перед уроком в одном предложении."},[] if marker.startswith("main-") else self.operators)
         else:
-            result=self.advisor.probe(self.advisor.config,models)
+            result=advisor.probe(advisor.config,models)
         for option in result.get("opinions",[]):
             print("LabWatch operator check:",option["model"],"OK" if option["ok"] else option["text"],flush=True)
         stamp=self.store.clock()
         with self.store.tx() as c:
             c.execute("UPDATE api_check SET checked=?,ok=? WHERE id=1 AND marker=?",(stamp,int(result["ai"]),marker))
-        if result["ai"]: self.last_check=stamp
+        self.record_response(advisor,result)
         print("LabWatch AI check:", "OK" if result["ai"] else result["reason"],flush=True)
 
     def _save(self,cfg,actor,operators=None,specialists=None):
@@ -191,9 +212,14 @@ class ModelSettings:
         value={"name":cfg.provider,"model":cfg.model,"key":cfg.api_key,"operators":operators} if cfg else {}
         if specialists and cfg:value["specialists"]=specialists
         body=self.cipher.encrypt(json.dumps(value).encode())
+        stamp=self.store.clock() if cfg else None
         with self.store.tx() as c:
             c.execute("INSERT OR REPLACE INTO model_settings(id,value) VALUES(1,?)",(body,))
+            # _save is called only after the candidate has answered, or on disconnect.
+            c.execute("DELETE FROM model_response")
+            if cfg:c.execute("INSERT INTO model_response VALUES(1,?,1)",(stamp,))
             self.store._log(c,actor,"model_changed",None,cfg.provider if cfg else "Отключено")
+        self._set_status(stamp,True)
 
     def change(self,actor,cfg=None,*,disable=False,operators=None):
         if not self.guard.acquire(blocking=False):
@@ -217,6 +243,7 @@ class ModelSettings:
             self.last_attempt=time.monotonic()
             names=checked_operators(candidate,operators) if cfg else self.operators
             result=self.advisor.probe(candidate,names if operators is not None or not cfg else [])
+            if not cfg or candidate==self.advisor.config:self.record_response(self.advisor,result)
             if not result["ai"]:
                 raise Fault(502,result["reason"])
             failed=next((x for x in result.get("opinions",[]) if not x["ok"]),None)
@@ -227,7 +254,6 @@ class ModelSettings:
                 self.advisor=Advisor(cfg)
                 self.advisor.budget=self.budget
                 self.origin="panel"
-            self.last_check=time.time()
             return {"ok":True,"provider":candidate.provider,"model":candidate.model,
                     "message":"Модель ответила. Настройки сохранены." if cfg else "Модель ответила на проверочный запрос."}
         finally:

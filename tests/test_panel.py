@@ -336,6 +336,42 @@ class Panel(unittest.TestCase):
    self.assertEqual(self.state()["ai_model"],"test/model")
    self.assertTrue(self.post("ai/disconnect").json()["ok"])
    self.assertIsNone(self.state()["ai_model"])
+ def test_model_response_tracks_active_connection_only(self):
+  cfg={"provider":"SandBase","model":"test/model","key":secrets.token_urlsafe(34)}
+  def restored():
+   with TestClient(build(self.env)) as client:
+    return client.get("/api/state",headers=self.adm).json()
+  with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
+   response=conn.return_value.getresponse.return_value
+   response.status=200
+   response.read.return_value=b'{"choices":[{"message":{"content":"OK"}}]}'
+   self.assertEqual(self.post("ai/configure",cfg).status_code,200)
+   stamp=self.state()["ai_checked_at"]
+   self.assertIsNotNone(stamp)
+   self.assertEqual(restored()["ai_checked_at"],stamp)
+   self.assertEqual(conn.call_count,1)
+   settings=self.app.state.models
+   original=settings.advisor
+   response.status=401
+   settings.last_attempt=0
+   self.assertEqual(self.post("ai/configure",cfg|{"key":secrets.token_urlsafe(34)}).status_code,502)
+   self.assertEqual(self.state()["ai_checked_at"],stamp)
+   settings.last_attempt=0
+   self.assertEqual(self.post("ai/check").status_code,502)
+   failure=self.state()["ai_failed_at"]
+   self.assertIsNotNone(failure)
+   self.assertIsNone(self.state()["ai_checked_at"])
+   self.assertEqual(restored()["ai_failed_at"],failure)
+   settings.record_response(original,{"ai":False,"reason":"local limit"})
+   self.assertEqual(self.state()["ai_failed_at"],failure)
+   response.status=200
+   self.assertTrue(self.post("assistant",{"text":"Как дела?","external":True}).json()["ai"])
+   self.assertIsNotNone(restored()["ai_checked_at"])
+   self.assertIsNone(self.state()["ai_failed_at"])
+   self.assertTrue(self.post("ai/disconnect").json()["ok"])
+   settings.record_response(original,{"ai":True,"calls":1})
+   self.assertIsNone(restored()["ai_checked_at"])
+   self.assertIsNone(self.state()["ai_failed_at"])
  def test_chat_no_auto_actions(self):
   self.enroll();self.sample()
   self.post("checkout",{"device_id":"QA-01","borrower":"U-456"})

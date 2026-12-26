@@ -46,15 +46,37 @@ async function loadPane(section){
  }catch(err){if(current===desk&&page===section)notify(err.message,true)}
 }
 const roleLabel={student:'Ученик',curator:'Куратор',director:'Наблюдатель'};
-const ownerAccount=()=>['railway-admin','bootstrap'].includes(snap.staff.id);
+const ownerId=id=>id==='railway-admin'||id==='bootstrap';
+const ownerAccount=()=>ownerId(snap.staff.id);
+function displayName(m){
+ const name=m.display?.trim();
+ return name&&!ownerId(name)?name:ownerId(m.id)?'Владелец':m.id
+}
+function actorLabel(actor){
+ const id=String(actor||'').replace(/^(curator|staff|admin):/,'');
+ if(id==='server-admin')return 'Система';
+ if(ownerId(id))return id===snap.staff.id?displayName(snap.staff):'Владелец';
+ return actor
+}
+function accountInfo(m){
+ const title=m.title?.trim(),role=roleLabel[m.role];
+ const labels=[];
+ if(m.display&&!ownerId(m.id)&&m.id!==m.display&&m.id!==snap.staff.id)labels.push(m.id);
+ labels.push(title||role);
+ if(!ownerId(m.id)&&m.id!==snap.staff.id&&title&&title.toLowerCase()!==role.toLowerCase())labels.push('Права: '+role);
+ if(!m.active)labels.push('Доступ отозван');
+ return labels.join(' · ')
+}
 function accountRows(){
  if(!desk.members)return '<p class="muted">Получаю список…</p>';
  return desk.members.map(m=>{
-  const root=['railway-admin','bootstrap'].includes(m.id);
+  const root=ownerId(m.id);
   const own=m.id===snap.staff.id;
-  const control=own?'Вы':root?'Владелец':m.role==='director'&&!ownerAccount()?'Только просмотр':'';
-  return '<div class="account-row"><div><strong>'+e(m.display||m.id)+'</strong><p class="muted small">'+(m.display?e(m.id)+' · ':'')+(m.title?e(m.title)+' · ':'')+roleLabel[m.role]+(!m.active?' · Доступ отозван':'')+'</p></div>'+
-   (control?'<span class="muted small">'+control+'</span>':'<div>'+(m.active&&ownerAccount()?btn('edit-role','Роль',m.id,'flat btn-sm'):'')+btn('rotate-account','Сменить доступ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>')+'</div>'
+  const info='<div><strong>'+e(displayName(m))+'</strong><p class="muted small">'+e(accountInfo(m))+'</p></div>';
+  if(own||root)return '<div class="account-row account-static">'+info+'</div>';
+  const actions=m.role==='director'&&!ownerAccount()?'<span class="muted small">Только просмотр</span>':
+   '<div>'+(m.active&&ownerAccount()?btn('edit-role','Роль',m.id,'flat btn-sm'):'')+btn('rotate-account','Сменить доступ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>';
+  return '<div class="account-row">'+info+actions+'</div>'
  }).join('')
 }
 function showKey(r){
@@ -64,13 +86,25 @@ function profile(){
  const colors=Object.entries(themes).map(([v,title])=>'<button class="swatch swatch-'+v+'" type="button" data-action="theme" data-id="'+v+'" aria-pressed="'+(v===snap.theme)+'"><span></span>'+title+'</button>').join('');
  const style=panel('Оформление','<div class="panel-body"><p class="muted">Тема вашего кабинета</p><div class="swatches">'+colors+'</div></div>');
  if(!isAdmin())return style;
- const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(snap.staff.display||snap.staff.id)+'"></label><label>Роль<input name="title" maxlength="40" placeholder="Куратор" value="'+e(snap.staff.title)+'" aria-describedby="title-note"></label><small class="muted" id="title-note">Здесь меняется только подпись в профиле.</small><button class="secondary">Сохранить</button></form></div>');
+ const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(displayName(snap.staff))+'"></label><label>Роль<input name="title" maxlength="40" placeholder="Куратор" value="'+e(snap.staff.title)+'" aria-describedby="title-note"></label><small class="muted" id="title-note">Здесь меняется только подпись в профиле.</small><button class="secondary">Сохранить</button></form></div>');
  return '<div class="preferences personal">'+profile+style+'</div>'
+}
+function modelStatus(){
+ if(snap.ai_origin==='locked')return 'Ключ недоступен. Добавьте его заново.';
+ if(!snap.ai_model)return 'Внешняя модель отключена';
+ if(snap.ai_failed_at)return 'Модель не ответила · '+dt(snap.ai_failed_at)+' МСК';
+ if(snap.ai_checked_at)return 'Последний ответ · '+dt(snap.ai_checked_at)+' МСК';
+ return ''
+}
+function modelSummary(){
+ const status=modelStatus();
+ return '<div class="model-name"><strong>'+e(modelName(snap.ai_model))+'</strong>'+
+  (snap.ai_provider?'<span class="small muted">'+e(snap.ai_provider)+'</span>':'')+'</div>'+
+  (status?'<p class="small muted">'+e(status)+'</p>':'')
 }
 function settings(){
  if(!isAdmin())return profile();
- const ai=panel('Помощник','<div class="panel-body"><div class="account-row"><div><p class="muted small">Основная модель</p><strong>'+e(modelName(snap.ai_model))+'</strong></div><span class="muted">'+e(snap.ai_provider||'Без API')+'</span></div>'+
-  '<p class="small muted">'+(snap.ai_origin==='locked'?'Ключ недоступен. Добавьте его заново.':snap.ai_checked_at?'Последняя проверка · '+dt(snap.ai_checked_at):'Подключение не подтверждено')+'</p>'+
+ const ai=panel('Помощник','<div class="panel-body"><div id="model-summary">'+modelSummary()+'</div>'+
   (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить подключение')+'</div>':'')+'</div>');
  const people=panel('Аккаунты','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Права доступа<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option>'+(ownerAccount()?'<option value="director">Наблюдатель</option>':'')+'</select></label><label>Имя<input name="display" maxlength="60" required autocomplete="off"></label></div>'+
  '<div class="form-row"><label>Логин<input name="username" maxlength="32" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="ivan08" autocomplete="off"></label><label>Пароль<input name="password" type="password" required minlength="10" maxlength="128" placeholder="От 10 символов" autocomplete="new-password"></label></div><button class="primary">Создать аккаунт</button></form><div id="members">'+accountRows()+'</div></div>');
@@ -78,7 +112,7 @@ function settings(){
 }
 function software(){
  const status={waiting:'Ждёт на ПК',manual:'Вручную',running:'Устанавливается',finished:'WinGet завершён',verified:'Проверено',cancelled:'Отменено',expired:'Срок истёк',unconfirmed:'Нет результата',declined:'Отклонено',failed:'Ошибка установки'};
- const rows=(desk.jobs||[]).map(j=>'<div class="account-row"><div><strong>'+e(j.label)+'</strong> · '+e(j.device)+'<p class="small muted">'+dt(j.changed)+' · '+e(j.owner)+'</p></div><div><span class="job-state">'+e(status[j.state])+'</span>'+
+ const rows=(desk.jobs||[]).map(j=>'<div class="account-row"><div><strong>'+e(j.label)+'</strong> · '+e(j.device)+'<p class="small muted">'+dt(j.changed)+' · '+e(actorLabel(j.owner))+'</p></div><div><span class="job-state">'+e(status[j.state])+'</span>'+
  (['waiting','manual','failed','finished','unconfirmed'].includes(j.state)?btn('verify-app','Проверено',j.id,'flat btn-sm'):'')+(['manual','waiting','failed'].includes(j.state)?btn('cancel-app','Отменить',j.id,'link-button btn-sm'):'')+'</div></div>').join('');
  return panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите помощнику, например «Установи VS Code на PC-01» или «Обнови Python на PC-01». Проверьте перечень устройств и подтвердите заявку.</p>'+
  '<p>На ноутбуке откройте установленный LabWatch.exe из папки Program Files / LabWatchHealth от имени администратора. Подтвердите выбранную программу. Для обновлений нужны агент 0.8.5 и WinGet.</p>'+

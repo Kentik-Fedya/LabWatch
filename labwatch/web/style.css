@@ -32,7 +32,7 @@ button[data-page="assistant"]::before{content:"";position:absolute;top:-21px;lef
 .side-bottom{margin-top:auto;padding-top:24px}#subtitle{font-size:15px;line-height:1.4;overflow-wrap:anywhere}
 #subtitle small{display:block;color:var(--muted)}#subtitle .ico{color:var(--accent)}
 .main{min-width:0;max-width:1800px;width:100%;padding:clamp(26px,2.5vw,44px) var(--gap) 30px}
-.topbar,.top-actions,.panel-heading,.dialog-top,.actions,.member,.code-row,footer{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.topbar,.top-actions,.panel-heading,.dialog-top,.actions,.member,.code-row{display:flex;align-items:center;justify-content:space-between;gap:14px}
 .topbar{margin:0 4px var(--gap);min-height:52px}.top-actions{gap:20px}.topbar .primary{font-size:16px;min-height:48px}
 .connection{display:flex;align-items:center;background:#ebf7e9;color:#185322;gap:9px;padding:6px 14px;border-radius:30px;font-weight:550;white-space:nowrap;font-size:14px}
 #connection-dot,.badge::before{content:"";width:9px;height:9px;background:#269841;flex-shrink:0;border-radius:100%}
@@ -82,7 +82,6 @@ tbody tr:hover{background:var(--tint)}.device-id .link-button{font-weight:700;co
 .secret{color:#561835;background:#fff2f7;border:1px solid #f0cedf;border-radius:9px;padding:12px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;user-select:all;margin:14px 0}
 .code-row .secret{flex:1}.actions{justify-content:flex-start;gap:9px;flex-wrap:wrap;margin-top:15px}.actions:empty{display:none}.qr{display:block;width:208px;max-width:100%;margin:16px auto}
 .sim-row{display:grid;grid-template-columns:105px 150px 1fr;gap:15px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.sim-row .actions{margin:0}.sim-row select{flex:1}
-footer{justify-content:flex-start;flex-wrap:wrap;color:var(--muted);font-size:12px}footer span:last-child{margin-left:auto}
 .login-view{min-height:100dvh;display:grid;place-items:center;padding:18px;background:var(--paper)}
 .login-box{padding:clamp(25px,5vw,46px);width:min(445px,100%);background:var(--surface);border:1px solid var(--line);border-radius:23px;box-shadow:0 18px 65px #0a1f4810}
 .login-box .brand{padding:0;font-size:25px;gap:10px;margin-bottom:35px}.login-box .ico{width:40px}.login-box h1{font-size:32px;margin-bottom:22px}

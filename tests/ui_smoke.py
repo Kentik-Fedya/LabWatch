@@ -34,6 +34,7 @@ def main():
                 errors=[];p.on("pageerror",lambda e: errors.append(str(e)))
                 p.on("dialog",lambda dialog:dialog.accept())
                 p.goto(origin)
+                expect(p.locator("#shell footer")).to_have_count(0)
                 expect(p.locator("#login .brand-symbol circle")).to_have_count(0)
                 def plus(selector,pseudo=None):
                     assert p.locator(selector).evaluate("""(el,pseudo)=>{
@@ -330,6 +331,11 @@ def main():
                     expect(p.locator("html")).to_have_attribute("data-theme",color)
                     idle()
                 navigate("Настройки")
+                expect(p.locator("#members .account-static strong")).to_have_text("Тест")
+                expect(p.locator("#members .account-static p")).to_have_text("Директор")
+                expect(p.locator("#members")).not_to_contain_text("railway-admin")
+                expect(p.locator("#model-summary")).not_to_contain_text("Подключение не подтверждено")
+                print("PASS single profile label and no service ID or version footer",flush=True)
                 def create_user(role,name):
                     p.locator("#member-form select").select_option(role)
                     p.locator("#member-form [name=username]").fill(name)

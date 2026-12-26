@@ -217,7 +217,9 @@ def routes(app,store,staff,account,actor,settings,surface):
                 # Only typed measurements for an automatic analysis. Exclude free text from the agent.
                 device["software"]=device["windows_version"]=None
                 history,answers,actions,recent_commands=[],[],[],[]
-            reply=assistant_reply(settings.advisor,snapshot,b.device_id,q,b.external,history,chosen,answers,actions,recent_commands)
+            advisor=settings.advisor
+            reply=assistant_reply(advisor,snapshot,b.device_id,q,b.external,history,chosen,answers,actions,recent_commands)
+            settings.record_response(advisor,reply)
         if b.remember or thread:
             reply["thread_id"]=portal.add_turn(store,settings,owner,thread,b.device_id,q,reply,credential=user["credential"])
         return reply

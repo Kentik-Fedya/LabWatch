@@ -77,7 +77,7 @@ button[data-page="assistant"]::before{top:-14px}
 /* Conversation: one fluid reading column, anchored editor, no message cards. */
 #chat-tools:empty{display:none}#chat-tools{display:flex;gap:9px}
 .chat-layout .main{display:flex;flex-direction:column;height:100dvh;padding-bottom:22px}
-.chat-layout .topbar{margin-bottom:17px}.chat-layout footer,.chat-layout .connection{display:none}
+.chat-layout .topbar{margin-bottom:17px}.chat-layout .connection{display:none}
 .chat-layout #view{flex:1;min-height:0}
 .conversation{height:100%;background:white;border:1px solid var(--line);border-radius:15px;overflow:hidden;display:flex;flex-direction:column}
 .context-bar,.context-bar>div{display:flex;align-items:center;gap:11px;min-width:0}

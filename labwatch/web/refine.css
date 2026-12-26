@@ -1,5 +1,11 @@
 [hidden],.connection:not(:has(.disconnected)){display:none!important}
-footer{justify-content:center;padding-bottom:72px}
+.shell:not(.chat-layout) .main{padding-bottom:calc(95px + env(safe-area-inset-bottom))}
+#members .account-static>div:only-child{display:block}
+#members .account-static{padding-bottom:0}
+#members .account-static:not(:last-child){padding-bottom:14px}
+.model-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;justify-content:space-between;overflow-wrap:anywhere}
+#model-summary>p{margin-top:7px}
+@media(max-width:600px){.management .actions button{width:100%}}
 .login-view{background:var(--paper)}
 .login-box{border-radius:22px;box-shadow:0 12px 45px #16356509}
 .login-box .brand{margin-bottom:26px}
@@ -77,7 +83,7 @@ summary::-webkit-details-marker{display:none}
 .typing i{background:currentColor;width:5px;height:5px;border-radius:50%;animation:pulse 1.2s ease-in-out infinite}
 .typing i:nth-child(2){animation-delay:.14s}.typing i:nth-child(3){animation-delay:.28s}
 @keyframes pulse{0%,55%,100%{opacity:.42;transform:none}25%{opacity:1;transform:translateY(-3px)}}
-#members .account-row>div:last-child{display:flex;flex-wrap:wrap;gap:4px}
+#members .account-row:not(.account-static)>div:last-child{display:flex;flex-wrap:wrap;gap:4px}
 @media(max-width:600px){
  .chat-layout .prompts .suggestion{font-size:13px;padding:8px 12px}
  .chat-layout #chat-tools button{gap:4px;font-size:13px;padding:8px}
