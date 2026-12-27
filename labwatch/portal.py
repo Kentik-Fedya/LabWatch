@@ -1,5 +1,6 @@
 """Two human roles. Computer credentials never authenticate a human session."""
 import json, secrets, uuid
+from typing import Literal, get_args
 from cryptography.fernet import InvalidToken
 from .store import Fault, digest
 
@@ -96,13 +97,16 @@ def change_account(store,user,name,rotate):
         store._log(c,"curator:"+user["id"],"staff_issued" if rotate else "staff_revoked",None,name+" / "+row["role"])
         return {"id":name,"role":row["role"],"key":key} if rotate else {"ok":True}
 
+ThemeName = Literal["light", "dark", "sakura", "mint"]
+THEMES = get_args(ThemeName)
+
 def theme(store,user,value=None):
     if value:
         with store.tx() as c:
             c.execute("INSERT OR REPLACE INTO preferences VALUES (?,?)",(user["id"],value))
     with store.lock:
         r=store.db.execute("SELECT theme FROM preferences WHERE owner=?",(user["id"],)).fetchone()
-        return "dark" if r and r["theme"]=="dark" else "light"
+        return r["theme"] if r and r["theme"] in THEMES else "light"
 
 def student_view(store,user):
     with store.lock:

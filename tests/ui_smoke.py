@@ -381,10 +381,27 @@ def main():
                 expect(p.locator("#mini-log")).to_contain_text("Готовы")
                 p.locator("#hide-mini").click()
                 print("PASS mini chat",flush=True)
-                for color in ("dark","light","dark"):
-                    p.locator("[data-action=theme][data-id="+color+"]").click()
+                for color in ("dark","light","sakura","mint","dark"):
+                    p.locator(".swatch[data-id="+color+"]").click()
                     expect(p.locator("html")).to_have_attribute("data-theme",color)
                     idle()
+                    if color in ("sakura","mint"):
+                        src="/static/ray-"+color+".webp"
+                        expect(p.locator("#orb img")).to_have_attribute("src",src)
+                        navigate("Обзор")
+                        expect(p.locator("#hero-ray #orb")).to_be_visible()
+                        assert p.locator("#hero-ray img").evaluate("async img=>{await img.decode();return img.naturalWidth===512}")
+                        p.locator("#orb").click()
+                        expect(p.locator("#mini")).to_be_visible()
+                        expect(p.locator("#mini .tiny-face img")).to_have_attribute("src",src)
+                        p.locator("#hide-mini").click()
+                        navigate("Помощник")
+                        p.locator('#chat-tools [data-action="new-chat"]').click()
+                        expect(p.locator(".chat-welcome .ray-art")).to_have_attribute("src",src)
+                        for width in (350,390,1024,1440):
+                            p.set_viewport_size({"width":width,"height":844})
+                            assert p.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),(width,color)
+                        navigate("Профиль")
                 navigate("Настройки")
                 expect(p.locator("#members .account-static strong")).to_have_text("Тест")
                 expect(p.locator("#members .account-static p")).to_have_text("Куратор")

@@ -1,5 +1,11 @@
 'use strict';
-const rayFace='<img class="ray-art" src="/static/ray.svg?v=1" width="344" height="280" alt="" draggable="false">';
+const raySources={sakura:'/static/ray-sakura.webp',mint:'/static/ray-mint.webp'};
+function raySource(theme){
+ return Object.hasOwn(raySources,theme)?raySources[theme]:'/static/ray.svg?v=1'
+}
+function rayFace(){
+ return '<img class="ray-art" src="'+raySource(document.documentElement?.dataset.theme)+'" width="344" height="280" alt="" draggable="false">'
+}
 const uiIcons={
  close:'<path d="M6 6l12 12M18 6 6 18"/>',
  write:'<path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7M17 3l4 4-10 10-5 1 1-5z"/>',
@@ -28,7 +34,7 @@ const uiIcons={
 function overview(){
  if(!rooms().includes(config.room))config.room=rooms()[0]||'';
  const r=localReadiness();
- const band=rooms().length?'<section class="readiness"><h2>Готовность <br>к занятию</h2><select id="overview-room" name="room" aria-label="Кабинет">'+roomOptions(config.room)+'</select><div class="ready-row">'+
+ const band=Object.hasOwn(raySources,snap.theme)?themedOverview(r):rooms().length?'<section class="readiness"><h2>Готовность <br>к занятию</h2><select id="overview-room" name="room" aria-label="Кабинет">'+roomOptions(config.room)+'</select><div class="ready-row">'+
  [['Требуется',config.required,''],['Готовы',r.confirmed,'green'],['Дефицит',r.deficit,r.deficit?'red':'green']].map(([label,n,cl])=>'<div class="val"><span>'+label+'</span><strong class="'+cl+'">'+n+'</strong></div>').join('')+
  '</div>'+btn('readiness-go','Проверить')+'</section>':
  '<section class="first-run">'+ico('devices')+'<div><h2>Подключите первый ноутбук</h2><p>'+(isAdmin()?'Введите ID и кабинет. Скачайте персональный файл для Windows и запустите его на учебном ПК.':'Попросите администратора подключить ноутбук. После первого замера здесь появятся показатели.')+'</p></div></section>';
@@ -36,6 +42,16 @@ function overview(){
  const current=loans.length?panel('На руках '+loans.length,'<div class="panel-body">'+loans.slice(0,6).map(l=>'<div class="account-row"><strong>'+e(l.device_id)+'</strong><span>'+e(l.borrower)+'</span><span>'+dt(l.opened)+' МСК</span></div>').join('')+'</div>','<button class="link-button" data-action="nav" data-page="checkout">Вся история</button>'):'';
  return stats()+pupilReports()+current+band+(snap.devices.length?panel('Устройства',tableDevices(snap.devices.slice(0,8)),btn('nav-devices','Все устройства','','link-button')):'')+
  (snap.devices.length?panel('Активные инциденты',tableInc(active().slice(0,8))):'')
+}
+function themedOverview(r){
+ const room=rooms().length>0;
+ const title=room?'Готовы к уроку: '+r.confirmed:'Подключите первый ноутбук';
+ const spare=r.confirmed-config.required;
+ const status=r.deficit?'Не хватает: '+r.deficit+'.':spare?'В запасе: '+spare+'.':'Ноутбуков хватает на весь класс.';
+ const subtitle=room?'Нужно: '+config.required+'. Минимальный заряд '+config.battery+'%. '+status:'Добавьте устройство и запустите установщик на ноутбуке.';
+ const controls=room?'<select id="overview-room" aria-label="Кабинет">'+roomOptions(config.room)+'</select>'+btn('readiness-go','Проверить'):'';
+ return '<section class="room-hero"><div><h2>'+title+'</h2><p>'+subtitle+'</p><div class="hero-buttons">'+controls+
+  '<button class="primary" type="button" data-action="nav" data-page="assistant">'+ico('assistantNew')+'Спросить Луча</button></div></div><div id="hero-ray"></div></section>'
 }
 function stats(){
  return '<div class="stats">'+[['devices','Устройств',snap.counts.total,'devices'],['readiness','Готовы',snap.counts.ready,'readiness'],['issued','Выданы',snap.counts.issued,'checkout'],['incidents','Инциденты',snap.counts.incidents,'incidents']].map(([icon,title,value,section])=>'<button type="button" class="stat" data-action="nav" data-page="'+section+'">'+ico(icon)+'<span><strong>'+value+'</strong>'+title+'</span></button>').join('')+'</div>'

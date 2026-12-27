@@ -1,8 +1,23 @@
 'use strict';
-const themes={light:'Светлая',dark:'Тёмная'};
+const themes={light:'Светлая',dark:'Тёмная',sakura:'Сакура',mint:'Мята'};
 function applyTheme(v){
  const name=Object.hasOwn(themes,v)?v:'light';
- if(document.documentElement)document.documentElement.dataset.theme=name;
+ const root=document.documentElement;
+ if(!root)return;
+ root.dataset.theme=name;
+ const source=raySource(name);
+ document.querySelectorAll('.ray-art').forEach(img=>{
+  if(img.getAttribute('src')!==source)img.src=source
+ });
+ const quick=$('#quick-theme');
+ quick.hidden=!Object.hasOwn(raySources,name);
+ if(!quick.hidden&&!quick.childElementCount){
+  quick.innerHTML=Object.keys(raySources).map(key=>'<button type="button" data-action="theme" class="tone tone-'+key+'" data-id="'+key+'" aria-label="'+themes[key]+'" title="'+themes[key]+'"></button>').join('')+'<span></span>'
+ }
+ if(!quick.hidden)quick.querySelector('span').textContent=themes[name];
+ document.querySelectorAll('[data-action=theme]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.id===name)));
+ const meta=$('meta[name="theme-color"]');
+ if(meta)meta.content=getComputedStyle(root).getPropertyValue('--paper').trim()
 }
 function modelName(id){
  return ({'deepseek-v4-flash':'DeepSeek V4 Flash','deepseek-v4-pro':'DeepSeek V4 Pro','deepseek-v3.2':'DeepSeek V3.2'})[String(id).split('/').pop()]||id||'Сводка LabWatch'
@@ -74,7 +89,7 @@ function showKey(r){
  showDialog(dlgTop('Личный ключ '+r.id)+'<p>'+(r.role==='student'?'Ученику будут видны только его выдачи.':'Куратор может управлять техникой и аккаунтами.')+' Скопируйте ключ сейчас и передайте лично. Повторно он не отображается.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg)
 }
 function profile(){
- const colors=Object.entries(themes).map(([v,title])=>'<button class="swatch swatch-'+v+'" type="button" data-action="theme" data-id="'+v+'" aria-pressed="'+(v===snap.theme)+'"><span></span>'+title+'</button>').join('');
+ const colors=Object.entries(themes).map(([v,title])=>'<button class="swatch swatch-'+v+'" type="button" data-action="theme" data-id="'+v+'" aria-pressed="'+(v===snap.theme)+'"><span></span>'+title+'<img alt="" class="theme-preview" src="'+raySource(v)+'"></button>').join('');
  const style=panel('Оформление','<div class="panel-body"><p class="muted">Тема вашего кабинета</p><div class="swatches">'+colors+'</div></div>');
  if(!isAdmin())return style;
  const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(displayName(snap.staff))+'"></label><button class="secondary">Сохранить</button></form></div>');
@@ -123,14 +138,14 @@ function assistant(){
  desk.mode=snap.ai_model?'main':'local';
  const empty=!desk.history.length&&!desk.aiWait;
  const examples=selected?['Проверь '+selected,'Покажи ошибки '+selected]:snap.devices.length?['Какие ноутбуки готовы к выдаче?','Проверь все ПК']:['Как подключить ноутбук?','Как выдать ноутбук ученику?'];
- const intro='<div class="chat-welcome"><span class="ray">'+rayFace+'</span><h2>'+(selected?'Что узнать о '+e(selected)+'?':'Чем помочь?')+'</h2></div>';
+ const intro='<div class="chat-welcome"><span class="ray">'+rayFace()+'</span><h2>'+(selected?'Что узнать о '+e(selected)+'?':'Чем помочь?')+'</h2></div>';
  const prompts='<div class="prompts">'+examples.map(q=>btn('suggest',e(q),q,'suggestion')).join('')+'</div>';
  const context=snap.devices.length||selected?'<header class="context-bar"><div class="pc-choice">'+ico('devices')+'<select id="assistant-device" aria-label="Выбрать ноутбук" '+(desk.aiWait?'disabled':'')+'>'+targets+'</select></div>'+
  (selected?btn('device','Карточка ПК',selected,'link-button btn-sm'):'')+'</header>':'';
  const thread=desk.history.map(turnHtml).join('');
  return '<section class="conversation '+(empty?'is-empty':'')+'">'+context+
  '<div id="answers" role="log" aria-live="polite"><div class="chat-column">'+(empty?intro:thread)+
- (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+rayFace+typingDots()+' Готовлю ответ</div>':'')+'</div></div>'+
+ (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+rayFace()+typingDots()+' Готовлю ответ</div>':'')+'</div></div>'+
  '<div class="composer-area"><form id="assistant-form" class="composer">'+attachLesson()+'<textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="3500" rows="1" placeholder="Напишите Лучу…" required>'+e(desk.question)+'</textarea>'+
  '<button type="submit" class="primary send" aria-label="Отправить" '+(desk.aiWait?'disabled':'')+'>'+ico('send')+'</button></form>'+
  (empty?prompts:'')+'<p class="small muted" id="privacy-tip">'+e(privacyText())+'</p></div></section>'
@@ -244,7 +259,7 @@ function turnHtml(m,i){
  const plan=planCard(m);
  const d=m.device||m.check;
  const help=m.check||m.incidents?.length?'<div data-diagnosis="'+i+'">'+diagnosisCards(m)+'</div>':'';
- return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+rayFace+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
+ return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+rayFace()+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
  '<div class="bot-text" id="answer-'+i+'">'+answerText(m.text)+'</div>'+opinions+plan+help+
  (m.batch?.targets?.length?'<p class="check-status" data-batch="'+i+'">'+e(batchStatus(m.batch))+'</p>':'')+
  (m.check?'<p class="check-status" data-check="'+e(m.check)+'">'+e(checkStatus(m.check))+'</p>':'')+
@@ -322,7 +337,8 @@ function handlePortal(a,id,t){
  if(!['dialogs','open-chat','delete-chat','theme','revoke-account','rotate-account','approve-app','dismiss-app','cancel-app'].includes(a))return false;
  actionWork(async()=>{
   if(a==='theme'){
-   const r=await json('/api/preferences',{theme:id});snap.theme=r.theme;applyTheme(r.theme);document.querySelectorAll('.swatch').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.id===r.theme)));notify('Тема сохранена');return
+   const r=await json('/api/preferences',{theme:id});
+   snap.theme=r.theme;applyTheme(r.theme);notify('Тема сохранена');return
   }
   if(a==='dialogs'){await dialogList();return}
   if(a==='open-chat'){

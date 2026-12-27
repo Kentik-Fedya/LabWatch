@@ -145,12 +145,18 @@ class Panel(unittest.TestCase):
   self.assertEqual(self.post("accounts",{"role":"admin","username":"S1"}).status_code,422)
   self.assertEqual(self.post("accounts",{"role":"curator","username":"u01"}).status_code,409)
  def test_themes_and_persistence(self):
-  for color in ("dark","light","dark"):
+  for color in ("dark","light","sakura","mint"):
    self.assertEqual(self.post("preferences",{"theme":color},self.cur).json()["theme"],color)
+  self.assertEqual(self.post("preferences",{"theme":"sakura"},self.pupil).json()["theme"],"sakura")
   self.assertEqual(self.post("preferences",{"theme":"custom"},self.cur).status_code,422)
+  for name in ("mint","sakura"):
+   r=self.c.get("/static/ray-"+name+".webp")
+   self.assertEqual(r.status_code,200)
+   self.assertEqual(r.content[8:12],b"WEBP")
   self.assertEqual(self.state()["theme"],"light")
   with TestClient(build(self.env)) as c:
-   self.assertEqual(c.get("/api/state",headers=self.cur).json()["theme"],"dark")
+   self.assertEqual(c.get("/api/state",headers=self.cur).json()["theme"],"mint")
+   self.assertEqual(c.get("/api/state",headers=self.pupil).json()["theme"],"sakura")
  def test_private_context_and_models(self):
   with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
    res=conn.return_value.getresponse.return_value

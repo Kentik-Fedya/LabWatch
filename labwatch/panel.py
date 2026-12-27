@@ -59,7 +59,7 @@ class RoleChange(Body):
 class Limit(Body):
     cap:int=Field(ge=0,le=5000,strict=True)
 class Theme(Body):
-    theme:Literal["light","dark"]
+    theme:portal.ThemeName
 
 def installer_available(request,surface):
     return surface=="cloud" and request.url.hostname==ORIGIN.split("//")[1] and SETUP.is_file()

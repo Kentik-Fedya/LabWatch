@@ -31,7 +31,7 @@ function rememberTab(){
 function lock(){
  try{sessionStorage.removeItem('lw.tab')}catch{}
  if(token&&$('#shell').classList.contains?.('hidden')===false)fetch('/api/logout',{method:'POST',headers:{Authorization:authHeader()},keepalive:true}).catch(()=>{});
- window.resetMini?.();generation++;resetDesk();filter='';simData={};busy=false;clearError();$('#toast').classList.add('hidden');$('#login-error').textContent='';applyTheme('light');token='';snap=null;page='overview';refreshed=false;readyResult=null;registerData={device_code:'',label:'',room:'Кабинет A'};resetScan();hideDialog();selectedIncident=null;detailExplanation=null;$('#dialog-content').innerHTML='';$('#view').innerHTML='';$('#nav').innerHTML='';$('#subtitle').textContent='';$('#username').value='';$('#key').value='';$('#shell').classList.add('hidden');$('#login').classList.remove('hidden');$('#chat-tools').innerHTML='';applyTheme('blue')}
+ window.resetMini?.();generation++;resetDesk();filter='';simData={};busy=false;clearError();$('#toast').classList.add('hidden');$('#login-error').textContent='';applyTheme('light');token='';snap=null;page='overview';refreshed=false;readyResult=null;registerData={device_code:'',label:'',room:'Кабинет A'};resetScan();hideDialog();selectedIncident=null;detailExplanation=null;$('#dialog-content').innerHTML='';$('#view').innerHTML='';$('#nav').innerHTML='';$('#subtitle').textContent='';$('#username').value='';$('#key').value='';$('#shell').classList.add('hidden');$('#login').classList.remove('hidden');$('#chat-tools').innerHTML=''}
 function openShell(){$('#login').classList.add('hidden');$('#shell').classList.remove('hidden')}
 function deviceBadge(d){return badge(d.state)+(d.issued&&d.state!=='issued'?' '+badge('issued'):'')}
 function badge(s){return '<span class="badge '+e(s)+'">'+e(states[s]||s)+'</span>'}
@@ -92,11 +92,11 @@ function render(){
  account.ariaCurrent=page==='profile'?'page':null;
  $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','profile','settings'].includes(page));
  $('#connection-text').textContent='';
- window.syncMini?.();
  $('#chat-tools').innerHTML=page==='assistant'?btn('dialogs',ico('history')+' История','','flat btn-sm')+btn('new-chat','<span class="plus-icon" aria-hidden="true"></span>Новый чат','','primary btn-sm'):'';
  $('#shell').classList.toggle('chat-layout',page==='assistant');
  const repairOpen=page==='devices'&&$('#view #repair-hint')?.open;
  $('#view').innerHTML=({overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,profile,settings,student})[page]();
+ window.syncMini?.();
  if(repairOpen&&$('#view #repair-hint'))$('#view #repair-hint').open=true;
  if(page==='assistant')positionChat();
  if(selectedIncident!==null&&$('#dialog').open)renderIncident();
