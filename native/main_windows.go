@@ -74,6 +74,7 @@ func install(m *mgr.Mgr,root string)error{
  if err!=nil{return err}
  access:=filepath.Join(root,"access")
  if err=prepareMaterials(filepath.Dir(root),sid.String());err!=nil{return err}
+ if err=prepareApps(filepath.Dir(root),sid.String());err!=nil{return err}
  if err=protectedDir(access,false,sid.String());err!=nil{return err}
  cache:=filepath.Join(root,"cache")
  if err=protectedDir(cache,true,sid.String());err!=nil{return err}

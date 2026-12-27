@@ -23,3 +23,15 @@ func prepareMaterials(base,sid string)error{
  p,err:=windows.UTF16PtrFromString(dir);if err!=nil{return err}
  return windows.CreateDirectory(p,&a)
 }
+
+// Separate from handouts and credentials. Windows Users receive read/execute only.
+func prepareApps(base,sid string)error{
+ dir:=filepath.Join(base,appFolder)
+ if plainDir(dir){return nil}
+ sd,err:=windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;"+sid+")(A;OICI;GRGX;;;BU)")
+ if err!=nil{return err}
+ var a windows.SecurityAttributes
+ a.Length=uint32(unsafe.Sizeof(a));a.SecurityDescriptor=sd
+ p,err:=windows.UTF16PtrFromString(dir);if err!=nil{return err}
+ return windows.CreateDirectory(p,&a)
+}

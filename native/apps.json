@@ -1,0 +1,115 @@
+{
+  "vscode-1.151.1": {
+    "title": "Visual Studio Code",
+    "version": "1.151.1",
+    "entry": "Code.exe",
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/VSCode-win32-x64-1.151.1.zip",
+    "hash": "4e6ab3d7468ea9c0aeb743c81a38af44031605be9e410f62d6f830ed5e46d75a",
+    "aliases": [
+      "vs code",
+      "vscode",
+      "вс код",
+      "вскод",
+      "вижуал студио код",
+      "microsoft.visualstudiocode"
+    ]
+  },
+  "sumatrapdf-3.6.1": {
+    "title": "SumatraPDF",
+    "version": "3.6.1",
+    "entry": "SumatraPDF-3.6.1-64.exe",
+    "url": "https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip",
+    "hash": "98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544",
+    "aliases": [
+      "sumatra pdf",
+      "sumatra",
+      "суматра",
+      "sumatrapdf.sumatrapdf"
+    ]
+  },
+  "geogebra-6.0.940.0": {
+    "title": "GeoGebra",
+    "version": "6.0.940.0",
+    "entry": "GeoGebra.exe",
+    "url": "https://download.geogebra.org/installers/6.0/GeoGebra-Windows-Portable-6-0-940-0.zip",
+    "hash": "934c84dbe2940478f495199f974d5c5ceb7599317c940bae140a6debfed69278",
+    "aliases": [
+      "геогебра",
+      "geo gebra",
+      "гео гебра",
+      "geogebra classic"
+    ]
+  },
+  "notepadplusplus-8.9.9.1": {
+    "title": "Notepad++",
+    "version": "8.9.9.1",
+    "entry": "notepad++.exe",
+    "url": "https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.portable.x64.zip",
+    "hash": "cbcefa34677e10fe6dd19802f7d6b3b9860cd6de62afeaae7680e09c51b47779",
+    "aliases": [
+      "notepad ++",
+      "нотепад++",
+      "ноутпад++",
+      "notepad++.notepad++"
+    ]
+  },
+  "blender-5.3.1": {
+    "title": "Blender",
+    "version": "5.3.1",
+    "entry": "blender-5.3.1-windows-x64/blender.exe",
+    "url": "https://download.blender.org/release/Blender5.3/blender-5.3.1-windows-x64.zip",
+    "hash": "7545c1e6e505297e8ba63d2cd6939daeba6c90c91946a8f6b7ef741e334b8005",
+    "aliases": [
+      "блендер",
+      "blenderfoundation.blender"
+    ]
+  },
+  "arduino-2.3.11": {
+    "title": "Arduino IDE",
+    "version": "2.3.11",
+    "entry": "Arduino IDE.exe",
+    "url": "https://github.com/arduino/arduino-ide/releases/download/2.3.11/arduino-ide_2.3.11_Windows_64bit.zip",
+    "hash": "c52f6bb6ae8ca511875d28b76d552c835a2f8c4dc0ef823614e0a107021a0544",
+    "aliases": [
+      "ардуино",
+      "arduino",
+      "arduino.arduinoide"
+    ]
+  },
+  "sqlitebrowser-3.13.1": {
+    "title": "DB Browser for SQLite",
+    "version": "3.13.1",
+    "entry": "DB Browser for SQLite.exe",
+    "url": "https://github.com/sqlitebrowser/sqlitebrowser/releases/download/v3.13.1/DB.Browser.for.SQLite-v3.13.1-win64.zip",
+    "hash": "22375e275ec42d96de1d3b8e9ea4ed86d2a3505c4d0ffcbd1af67aa4003e5e4d",
+    "aliases": [
+      "sqlitebrowser",
+      "sqlite browser",
+      "db browser",
+      "db browser for sqlite"
+    ]
+  },
+  "godot-4.8": {
+    "title": "Godot",
+    "version": "4.8",
+    "entry": "Godot_v4.8-stable_win64.exe",
+    "url": "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_win64.exe.zip",
+    "hash": "77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a",
+    "aliases": [
+      "годот",
+      "годо",
+      "godot engine"
+    ]
+  },
+  "go-1.27.5": {
+    "title": "Go",
+    "version": "1.27.5",
+    "entry": "go/bin/go.exe",
+    "url": "https://dl.google.com/go/go1.27.5.windows-amd64.zip",
+    "hash": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847",
+    "aliases": [
+      "golang",
+      "golang.go"
+    ]
+  }
+}

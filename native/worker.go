@@ -15,6 +15,7 @@ type exchange func(context.Context,string,any,any)error
 func(c Config)loop(ctx context.Context,dir string,notices <-chan change,ticks <-chan time.Time,
  post exchange,measure func(string,bool)(map[string]any,error),summary func()map[string]*int)error{
  delivery:=make(chan struct{},1)
+ packageSlot:=make(chan struct{},1)
  paused:=true
  var lastLog,lastMarker time.Time
  var pending map[string]any
@@ -49,6 +50,16 @@ func(c Config)loop(ctx context.Context,dir string,notices <-chan change,ticks <-
    if policy.Paused{
     immediate=!paused
     paused=true; check=""; continue
+   }
+   if policy.Edition!=nil{
+    select{
+    case packageSlot<-struct{}{}:
+     go func(t ticket){
+      defer func(){<-packageSlot}()
+      deliverEdition(ctx,dir,t,post)
+     }(*policy.Edition)
+    default:
+    }
    }
    if actionID.MatchString(policy.Lesson){
     select{

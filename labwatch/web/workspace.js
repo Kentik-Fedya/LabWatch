@@ -18,7 +18,7 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.9.1')+'.exe';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.9.2')+'.exe';
  const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
@@ -249,6 +249,7 @@ function deskSubmit(f,formID){
 function updateDesk(){
  if($('#dialog').open&&$('#lesson-status'))lessonProgress();
  if(page==='assistant')refreshChecks();
+ if(page==='assistant'||$('#mini')?.hidden===false)editionProgress();
  if(page==='software'&&!busy&&!$('#dialog').open&&Date.now()-lastPointer>750)loadPane('software');
  if(page==='agents'&&document.activeElement?.id==='agent-filter'&&!$('#dialog').open&&!busy&&Date.now()-lastPointer>750){
   const content=document.createElement('template');content.innerHTML=agents();

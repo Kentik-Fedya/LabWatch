@@ -109,12 +109,12 @@ function settings(){
  return '<div class="preferences management">'+people+ai+'</div>'
 }
 function software(){
- const status={waiting:'Ждёт на ПК',manual:'Вручную',running:'Устанавливается',finished:'WinGet завершён',verified:'Проверено',cancelled:'Отменено',expired:'Срок истёк',unconfirmed:'Нет результата',declined:'Отклонено',failed:'Ошибка установки'};
- const rows=(desk.jobs||[]).map(j=>'<div class="account-row"><div><strong>'+e(j.label)+'</strong> · '+e(j.device)+'<p class="small muted">'+dt(j.changed)+' · '+e(actorLabel(j.owner))+'</p></div><div><span class="job-state">'+e(status[j.state])+'</span>'+
- (['waiting','manual','failed','finished','unconfirmed'].includes(j.state)?btn('verify-app','Проверено',j.id,'flat btn-sm'):'')+(['manual','waiting','failed'].includes(j.state)?btn('cancel-app','Отменить',j.id,'link-button btn-sm'):'')+'</div></div>').join('');
- return (desk.materials?.length?panel('Материалы за сутки','<div class="panel-body">'+lessonStatus(desk.materials)+'</div>'):'')+panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите Лучу «Установи Mozilla.Firefox на PC-01». Укажите точное название или ID пакета WinGet.</p>'+
- '<p>Одобрите действие в чате, затем откройте установленный LabWatch.exe на ПК от имени администратора. Срок действия — 24 часа.</p>'+
- '<p class="muted">Для программ за пределами базового списка нужен агент 0.9.0.</p></div>',btn('start-app','Выбрать программу','','primary'))+
+ const status={installed:'Установлено',network:'Не удалось скачать архив',integrity:'Архив не прошёл проверку',storage:'Проверьте папку и свободное место',waiting:'Ждёт на ПК',manual:'Вручную',running:'Устанавливается',finished:'WinGet завершён',verified:'Проверено',cancelled:'Отменено',expired:'Срок истёк',unconfirmed:'Нет результата',declined:'Отклонено',failed:'Ошибка установки'};
+ const rows=(desk.jobs||[]).map(j=>'<div class="account-row"><div><strong>'+e(j.label)+'</strong> · '+e(j.device)+'<p class="small muted">'+dt(j.changed)+' · '+e(actorLabel(j.owner))+'</p>'+(j.location&&j.state==='installed'?'<p class="small" style="overflow-wrap:anywhere">'+e(j.location)+'</p>':'')+'</div><div><span class="job-state">'+e(j.automatic&&j.state==='waiting'?'В очереди':status[j.state])+'</span>'+
+ (!j.automatic&&['waiting','manual','failed','finished','unconfirmed'].includes(j.state)?btn('verify-app','Проверено',j.id,'flat btn-sm'):'')+(['manual','waiting','failed'].includes(j.state)?btn('cancel-app','Отменить',j.id,'link-button btn-sm'):'')+'</div></div>').join('');
+ return (desk.materials?.length?panel('Материалы за сутки','<div class="panel-body">'+lessonStatus(desk.materials)+'</div>'):'')+panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите Лучу «Установи VS Code на PC-01» и проверьте список ПК.</p>'+
+ '<p class="small">С одним подтверждением в чате · '+e((desk.catalog||[]).join(', '))+'</p>'+
+ '<p class="small muted">Нужен агент 0.9.2. Для остальных программ WinGet попросит подтверждение на ПК.</p></div>',btn('start-app','Выбрать программу','','primary'))+
  panel('Заявки','<div class="panel-body">'+(rows||'<p class="muted">'+(desk.jobs?'Пока нет заявок.':'Загружаю…')+'</p>')+'</div>',btn('refresh-apps','Обновить','','flat btn-sm'))
 }
 function newChat(device=''){
@@ -211,14 +211,38 @@ function refreshChecks(){
   const txt=checkStatus(el.dataset.check);if(txt!==el.textContent)el.textContent=txt
  }
 }
+async function editionProgress(){
+ if(!isAdmin()||desk.editionBusy||!desk.history?.length||document.hidden)return;
+ const current=desk;
+ const rows=current.history.filter(m=>m.confirmed&&m.plan?.automatic&&!m.editionDone&&document.querySelector('[data-edition="'+m.plan.id+'"]'));
+ if(!rows.length)return;
+ current.editionBusy=true;
+ try{
+  for(const m of rows.slice(-4)){
+   if(desk!==current)return;
+   const {counts:c}=await json('/api/software/'+m.plan.id+'/progress');
+   if(desk!==current)return;
+   const total=Object.values(c).reduce((n,x)=>n+x,0);
+   if(!total){m.editionDone=true;continue}
+   const done=c.installed||0,active=(c.waiting||0)+(c.running||0);
+   const labels={running:'Идёт установка',waiting:'В очереди',network:'Ошибка загрузки',integrity:'Ошибка проверки архива',storage:'Проверьте диск',failed:'Ошибка установки',unconfirmed:'Нет отчёта',cancelled:'Отменено',expired:'Срок истёк'};
+   const info=Object.entries(labels).filter(([k])=>c[k]).map(([k,name])=>name+' · '+c[k]);
+   m.editionDone=!active;
+   m.progress=['Установлено '+done+' из '+total,...info].join(' · ');
+   for(const el of document.querySelectorAll('[data-edition="'+m.plan.id+'"]'))el.textContent=m.progress
+  }
+ }catch{/* The next state refresh retries after a connection interruption. */}
+ finally{current.editionBusy=false}
+}
 function planCard(m){
  const p=m.plan;if(!p)return '';
  const active=!m.closed&&!m.confirmed&&p.expires>snap.now;
  const status=m.confirmed?'Одобрено':m.closed?'План закрыт':'Время подтверждения истекло';
  return '<div class="work-plan"><strong>'+e(p.app)+' · '+p.targets.length+' ПК</strong><p>'+e(p.targets.join(', '))+'</p>'+
+  (p.automatic?'<p class="small muted">'+e(p.publisher_host)+' · ZIP · Windows x64</p>':'')+
   (p.excluded.length?'<p class="muted small">Исключены · '+e(p.excluded.join(', '))+'</p>':'')+
-  '<div class="actions">'+(active?btn('approve-app',p.manual?'Записать вручную':'Разрешить',p.id,'primary btn-sm')+btn('dismiss-app','Отмена',p.id,'flat btn-sm'):
-  '<span class="muted small">'+status+'</span>'+(m.confirmed?btn('open-jobs','К установкам','','link-button btn-sm'):''))+'</div></div>'
+  '<div class="actions">'+(active?btn('approve-app',p.automatic?'Установить · '+p.targets.length+' ПК':p.manual?'Записать вручную':'Разрешить',p.id,'primary btn-sm')+btn('dismiss-app','Отмена',p.id,'flat btn-sm'):
+  '<span class="muted small"'+(m.confirmed&&p.automatic?' data-edition="'+e(p.id)+'"':'')+'>'+e(m.progress||status)+'</span>'+(m.confirmed?btn('open-jobs','К установкам','','link-button btn-sm'):''))+'</div></div>'
 }
 function turnHtml(m,i){
  const opinions=(m.opinions||[]).map(o=>'<details class="opinion"><summary>'+e(modelName(o.model))+(o.ok?'':' · нет ответа')+'</summary><div>'+answerText(o.text)+'</div></details>').join('');

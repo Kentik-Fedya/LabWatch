@@ -199,7 +199,9 @@ def routes(app,store,staff,account,actor,settings,surface):
                 reply=assistant_reply(settings.advisor,store.snapshot(),target,q,False,[],recent_commands=store.commands(target,limit=3))
                 reply["device"]=target
         elif plan:
-            reply={"text":("Для этой программы нужен агент 0.9.0. На старых ПК доступна только ручная установка." if plan["manual"] else
+            reply={"text":("Проверю архив и разверну программу в папке LabWatch Apps. Подтверждение на ПК не потребуется." if plan["automatic"] else
+                           "Для установки одним нажатием обновите агент до 0.9.2. Сейчас потребуется администратор на ПК." if plan["needs_update"] else
+                           "Для этой программы нужен агент 0.9.0. На старых ПК доступна только ручная установка." if plan["manual"] else
                            "После одобрения администратор Windows подтвердит установку в LabWatch на ПК. Источник — WinGet."),
                    "source":"План установки","ai":False,"plan":plan}
         elif re.fullmatch(r"(?i)(?:сколько (?:устройств|пк|ноутбуков)|какие (?:пк|ноутбуки) готовы(?: к выдаче)?|сводка|готовность)[?.!]?",q):

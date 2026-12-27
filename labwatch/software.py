@@ -1,4 +1,6 @@
-"""Only the interactive Windows administrator tool may apply confirmed WinGet plans."""
+"""Approved ZIP editions and separately confirmed interactive WinGet plans."""
+from pathlib import Path
+from urllib.parse import urlparse
 import re, uuid, json
 from typing import Annotated,Literal
 from fastapi import Depends
@@ -14,11 +16,30 @@ PACKAGES={
 }
 CODES=set(PACKAGES)|{"upgrade-"+key for key in PACKAGES}
 
+# Shared with the compiled client. A pending approval can never change its archive.
+EDITIONS={"zip:"+k+":"+v["hash"]: v for k,v in
+          json.loads((Path(__file__).resolve().parents[1]/"native/apps.json").read_text("utf-8")).items()}
+BY_TITLE={name.casefold():k for k,v in EDITIONS.items() for name in [v["title"],*v["aliases"]]}
+
+def portable_pending(c,d,store,now):
+    row=c.execute("""SELECT j.id,p.code FROM software_jobs j JOIN workplans p ON j.plan=p.id
+          WHERE j.device=? AND j.binding=? AND j.state='waiting' AND p.confirmed=1
+          AND p.code LIKE 'zip:%' AND j.changed>=? ORDER BY j.changed,j.id LIMIT 1""",
+          (d["id"],d["token_hash"],now-86400)).fetchone()
+    if row and supported(row["code"],d) and eligible(c,d,store) and slot(c,now):
+        return dict(row)
+
+def slot(c,now):
+    # Bound concurrent downloads across the school.
+    return c.execute("SELECT COUNT(*) FROM software_jobs WHERE state='running' AND changed>=?",(now-3600,)).fetchone()[0]<4
+
 # The server and the interactive tool validate a single exact WinGet selector.
 # No URLs, paths, arbitrary arguments, or commands cross this boundary.
 PRODUCT = re.compile(r"[A-Za-z0-9А-Яа-яЁё][A-Za-z0-9А-Яа-яЁё .+#_-]{0,59}")
 PACKAGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+-]*(?:[.][A-Za-z0-9][A-Za-z0-9_+-]*)+")
 def supported(code,d):
+    if code.startswith("zip:"):
+        return code in EDITIONS and d["agent_version"]=="0.9.2"
     if code=="manual":return True
     if code in CODES:return not code.startswith("upgrade-") or supports_upgrade(d)
     field,_,value=code.removeprefix("upgrade-").partition(":")
@@ -40,6 +61,12 @@ def init(c):
        id TEXT PRIMARY KEY, plan TEXT NOT NULL REFERENCES workplans(id),
        device TEXT NOT NULL REFERENCES devices(id), binding TEXT, state TEXT NOT NULL, changed REAL NOT NULL);
       CREATE INDEX IF NOT EXISTS software_device ON software_jobs(device,state);
+      CREATE TRIGGER IF NOT EXISTS revoke_editions AFTER UPDATE OF token_hash,active ON staff
+      WHEN OLD.token_hash<>NEW.token_hash OR NEW.active=0
+      BEGIN
+        UPDATE software_jobs SET state='unconfirmed' WHERE state='running'
+            AND plan IN (SELECT id FROM workplans WHERE owner=OLD.id AND code LIKE 'zip:%');
+      END;
       CREATE TRIGGER IF NOT EXISTS retire_plans AFTER UPDATE OF token_hash,active ON staff
       WHEN OLD.token_hash<>NEW.token_hash OR NEW.active=0
       BEGIN
@@ -78,7 +105,7 @@ def select_targets(c,target):
     return devices
 
 def preview(store,owner,q,selected):
-    match=re.fullmatch(r"(?i)(?:пожалуйста,?\s+)?(установи(?:ть|те)?|поставь(?:те)?|скачай(?:те)?|install|обнови(?:ть|те)?|upgrade|update)\s+(.+?)\s*[.!?]?",q.strip())
+    match=re.fullmatch(r"(?i)(?:луч,?\s+)?(?:пожалуйста,?\s+)?(установи(?:ть|те)?|поставь(?:те)?|скачай(?:те)?|install|обнови(?:ть|те)?|upgrade|update)\s+(?:(?:программу|приложение|пакет)\s+)?(.+?)\s*[.!?]?",q.strip())
     if not match:return None
     chunks=re.split(r"(?i)\s+(?:на|в|всем|on)\s+",match.group(2),maxsplit=1)
     raw=chunks[0].strip(' «»"')
@@ -95,6 +122,7 @@ def preview(store,owner,q,selected):
         label="Обновление · "+label
         key="upgrade-"+key
     target=chunks[1].strip().casefold() if len(chunks)>1 else (selected or "").casefold()
+    target=re.sub(r"^(?:пк|компьютер|ноутбук)\s+(?=[\w-]+$)","",target)
     if selected and target!=selected.casefold():
         raise Fault(409,"Команда относится к другой группе или ПК. Сначала смените выбор в чате.")
     if not target:
@@ -102,7 +130,13 @@ def preview(store,owner,q,selected):
     with store.tx() as c:
         now=store.clock(); expire(c,now)
         devices=select_targets(c,target)
-        if key not in CODES and not any(supported(key,d) for d in devices):
+        candidate=BY_TITLE.get(raw.casefold()) if not upgrade else None
+        edition=None
+        if candidate and any(supported(candidate,d) for d in devices):
+            key=candidate
+            edition=EDITIONS[key]
+            label=edition["title"]+" "+edition["version"]
+        elif key not in CODES and not any(supported(key,d) for d in devices):
             key="manual"  # retain the explicit manual fallback for legacy clients
         allowed=[];excluded=[]
         for d in devices:
@@ -113,7 +147,14 @@ def preview(store,owner,q,selected):
         pid=uuid.uuid4().hex
         bindings={d["id"]:d["token_hash"] for d in devices if d["id"] in allowed}
         c.execute("INSERT INTO workplans VALUES(?,?,?,?,?,?,0)",(pid,owner,now,key,label,json.dumps(bindings)))
-        return {"id":pid,"app":label,"targets":allowed,"excluded":excluded,"manual":key=="manual","expires":now+300}
+        return {"id":pid,"app":label,"targets":allowed,"excluded":excluded,"manual":key=="manual","expires":now+300,
+                "automatic":bool(edition),"publisher_host":urlparse(edition["url"]).hostname if edition else None,
+                "needs_update":bool(candidate and not edition),
+                "location":location(key)}
+
+def location(code):
+    if code not in EDITIONS:return None
+    return "%ProgramFiles%\\LabWatch Apps\\"+code.split(":")[1]+"\\"+EDITIONS[code]["entry"].replace("/","\\")
 
 def confirm(store,owner,pid):
     with store.tx() as c:
@@ -136,7 +177,7 @@ def confirm(store,owner,pid):
 def records(store):
     with store.tx() as c:
         expire(c,store.clock())
-        return [dict(r) for r in c.execute("""SELECT j.id,j.device,j.state,j.changed,p.label,p.owner
+        return [dict(r,automatic=r["code"].startswith("zip:"),location=location(r["code"])) for r in c.execute("""SELECT j.id,j.device,j.state,j.changed,p.label,p.owner,p.code
             FROM software_jobs j JOIN workplans p ON p.id=j.plan
             JOIN devices d ON d.id=j.device WHERE d.retired_at IS NULL
             ORDER BY (j.state IN ('waiting','running','manual')) DESC,j.changed DESC LIMIT 500""")]
@@ -146,7 +187,8 @@ Device=Annotated[str,Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{0,31}$")]
 class Body(BaseModel):model_config=ConfigDict(extra="forbid")
 class Result(Body):
     id:ID
-    status:Literal["start","finished","failed","declined"]
+    status:Literal["start","finished","failed","declined","publish","network","integrity","storage"]
+    code:Annotated[str,Field(max_length=200)]|None=None
 class Decision(Body):
     decision:Literal["cancelled","verified"]
 
@@ -154,7 +196,16 @@ def routes(app,store,staff,agent_token):
     @app.get("/api/software")
     def listing(user:Annotated[dict,Depends(staff)]):
         from . import materials
-        return {"materials":materials.records(store,user),"jobs":records(store),"catalog":[v[0] for v in PACKAGES.values()]}
+        return {"materials":materials.records(store,user),"jobs":records(store),"catalog":[v["title"] for v in EDITIONS.values()]}
+
+    @app.get("/api/software/{id}/progress")
+    def progress(id:ID,user:Annotated[dict,Depends(staff)]):
+        with store.tx() as c:
+            expire(c,store.clock())
+            rows=c.execute("""SELECT j.state,COUNT(*) AS n FROM software_jobs j JOIN workplans p
+                ON j.plan=p.id WHERE p.id=? AND p.owner=? AND p.confirmed=1 AND p.code LIKE 'zip:%'
+                GROUP BY j.state""",(id,user["id"])).fetchall()
+            return {"counts":{r["state"]:r["n"] for r in rows}}
 
     @app.post("/api/software/{id}/confirm")
     def approve(id:ID,user:Annotated[dict,Depends(staff)]):
@@ -171,9 +222,11 @@ def routes(app,store,staff,agent_token):
     def decision(id:ID,b:Decision,user:Annotated[dict,Depends(staff)]):
         with store.tx() as c:
             expire(c,store.clock())
-            row=c.execute("SELECT * FROM software_jobs WHERE id=?",(id,)).fetchone()
+            row=c.execute("SELECT j.*,p.code FROM software_jobs j JOIN workplans p ON p.id=j.plan WHERE j.id=?",(id,)).fetchone()
             if not row or row["state"] not in ("waiting","manual","finished","unconfirmed","failed"):
                 raise Fault(409,"Заявку уже нельзя изменить.")
+            if row["code"].startswith("zip:") and b.decision=="verified":
+                raise Fault(409,"Дождитесь отчёта агента.")
             if row["state"] in ("finished","unconfirmed") and b.decision=="cancelled":
                 raise Fault(409,"Проверьте результат на ПК.")
             c.execute("UPDATE software_jobs SET state=?,changed=? WHERE id=?",(b.decision,store.clock(),id))
@@ -189,7 +242,7 @@ def routes(app,store,staff,agent_token):
             if not eligible(c,d,store):return {"items":[]}
             return {"items":[dict(r) for r in c.execute("""SELECT j.id,p.code FROM software_jobs j
                  JOIN workplans p ON p.id=j.plan WHERE j.device=? AND j.binding=? AND j.state='waiting'
-                 ORDER BY j.changed LIMIT 10""",(id,d["token_hash"])) if r["code"]!="manual" and supported(r["code"],d)]}
+                 ORDER BY j.changed LIMIT 10""",(id,d["token_hash"])) if not r["code"].startswith("zip:") and r["code"]!="manual" and supported(r["code"],d)]}
 
     @app.post("/api/agent/{id}/apps-result")
     def report(id:Device,b:Result,token:str=Depends(agent_token)):
@@ -199,10 +252,21 @@ def routes(app,store,staff,agent_token):
             d=store._device(c,id)
             row=c.execute("SELECT j.*,p.code FROM software_jobs j JOIN workplans p ON j.plan=p.id WHERE j.id=? AND j.device=? AND j.binding=?",(b.id,id,d["token_hash"])).fetchone()
             if not row or row["code"]=="manual" or not supported(row["code"],d):raise Fault(404,"Заявка не найдена")
+            auto=row["code"] in EDITIONS
+            if auto:
+                if b.code!=row["code"] or b.status=="declined":raise Fault(409,"Пакет не совпадает")
+                if b.status=="start" and not slot(c,store.clock()):raise Fault(409,"Дождитесь свободного места")
+                if b.status=="publish":
+                    if row["state"]!="running" or d["paused"] or store._loan(c,id):
+                        raise Fault(409,"Публикация недоступна")
+                    return {"ok":True}
+                if (row["state"]==b.status and b.status!="start") or (row["state"]=="installed" and b.status=="finished"):return {"ok":True}
+            elif b.status not in ("start","declined","finished","failed") or b.code is not None:
+                raise Fault(409,"Для этой заявки нужен локальный администратор")
             if b.status in ("start","declined"):
                 if row["state"]!="waiting" or not eligible(c,d,store) or (row["code"].startswith("upgrade-") and not supports_upgrade(d)):raise Fault(409,"Заявка недоступна")
             elif row["state"]!="running":raise Fault(409,"Установка ещё не началась или уже закрыта")
-            state="running" if b.status=="start" else b.status
+            state="running" if b.status=="start" else "installed" if auto and b.status=="finished" else b.status
             c.execute("UPDATE software_jobs SET state=?,changed=? WHERE id=?",(state,store.clock(),b.id))
             store._log(c,"agent","software_result",id,b.id+" / "+state)
         return {"ok":True}

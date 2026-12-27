@@ -122,13 +122,13 @@ def main():
                     assert p.url.rstrip("/")==origin
                     expect(p.locator("#shell")).to_be_visible()
                     if native:
-                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.9.1.exe install")
-                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.9.1.exe check")
+                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.9.2.exe install")
+                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.9.2.exe check")
                         expect(p.locator("#pair-status")).to_contain_text("До истечения кода",timeout=6000)
                         with p.expect_download() as downloaded:
                             p.locator("dialog [data-action=installer]").click()
                         attachment=downloaded.value
-                        assert attachment.suggested_filename=="LabWatch-0.9.1.exe"
+                        assert attachment.suggested_filename=="LabWatch-0.9.2.exe"
                         blob=attachment.path().read_bytes()
                         attachment.delete()
                         binary=(ROOT/"LabWatch.exe").read_bytes()
@@ -155,7 +155,7 @@ def main():
                 agent=register("qa-01")
                 print("PASS login rejection + authorized login + lowercase device ID and registration",flush=True)
                 def sample(**kwargs):
-                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.9.1","ram_total":8<<30,"ram_available":3<<30,"disk_total":256<<30,"disk_free":96<<30,"cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
+                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.9.2","ram_total":8<<30,"ram_available":3<<30,"disk_total":256<<30,"disk_free":96<<30,"cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
                 request("/api/agent/QA-01/telemetry",agent,sample())
                 import sqlite3
                 expect(p.locator("#nav [data-page=checkout]")).to_have_count(0)
@@ -278,11 +278,12 @@ def main():
                 p.locator("#ask-text").press("Enter")
                 expect(p.locator(".work-plan").filter(has_text="Visual Studio Code")).to_contain_text("Visual Studio Code")
                 assert not request("/api/software",admin)["jobs"]
+                expect(p.locator("[data-action=approve-app]")).to_contain_text("Установить · 1 ПК")
                 p.locator("[data-action=approve-app]").click()
-                expect(p.locator(".work-plan").filter(has_text="Visual Studio Code")).to_contain_text("Одобрено")
+                expect(p.locator(".work-plan").filter(has_text="Visual Studio Code")).to_contain_text(re.compile("Одобрено|В очереди"))
                 idle()
                 navigate("Установки")
-                expect(p.locator(".job-state")).to_contain_text("Ждёт на ПК")
+                expect(p.locator(".job-state")).to_contain_text("В очереди")
                 p.locator("[data-action=cancel-app]").click()
                 expect(p.locator(".job-state")).to_contain_text("Отменено")
                 idle()

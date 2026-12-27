@@ -10,6 +10,7 @@ WORKDIR /scan
 RUN npm install --ignore-scripts --no-fund --no-audit jsqr@1.4.0 && mkdir /vendor && cp node_modules/jsqr/dist/jsQR.js /vendor/ && cp node_modules/jsqr/LICENSE* /vendor/
 
 FROM python:3.12-slim AS base
+COPY native/apps.json /app/native/apps.json
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 RUN groupadd -g 10001 labwatch && useradd -u 10001 -g 10001 -M labwatch

@@ -204,6 +204,9 @@ class Store:
    if d["diagnostic_id"] and now-d["diagnostic_at"]<60:
     result["diagnostic_id"]=d["diagnostic_id"]
    cmd=c.execute("SELECT * FROM commands WHERE device_id=? AND status='queued' ORDER BY created,id LIMIT 1",(id,)).fetchone()
+   if not cmd:
+    package=software.portable_pending(c,d,self,now)
+    if package:result["edition"]=package
    if cmd and cmd["command"] in CHECKS:
     c.execute("UPDATE commands SET status='running',updated=? WHERE id=?",(now,cmd["id"]))
     self._log(c,"agent","command_started",id,cmd["id"])
