@@ -247,7 +247,7 @@ class ModelSettings:
             if not result["ai"]:
                 raise Fault(502,result["reason"])
             failed=next((x for x in result.get("opinions",[]) if not x["ok"]),None)
-            if failed:raise Fault(502,failed["model"]+" · "+failed["text"])
+            if failed:raise Fault(502,failed["model"]+" "+failed["text"])
             if cfg:
                 self._save(cfg,actor,names)
                 self.operators=names
@@ -274,19 +274,19 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
         context["device"].update({k:device.get(k) for k in ("windows_version","uptime","temperature","disk_health","network","software") if device.get(k) is not None})
         context["issues"]=[x["kind"] for x in current]
         if device["fresh"]:
-            summary=" · ".join(f"{label} {device[k]:.0f}%" for k,label in
+            summary=" ".join(f"{label} {device[k]:.0f}%" for k,label in
               (("cpu","CPU"),("ram","RAM"),("disk","Диск"),("battery","Заряд")) if device[k] is not None)
-            local.append(f"{device_id} · {summary}")
+            local.append(f"{device_id} {summary}")
             for label,total,free in (("ОЗУ","ram_total","ram_available"),("Диск","disk_total","disk_free")):
                 if device.get(total) and device.get(free) is not None:
-                    line=f"{label} · доступно {device[free]/2**30:.1f} из {device[total]/2**30:.1f} ГиБ"
+                    line=f"{label} доступно {device[free]/2**30:.1f} из {device[total]/2**30:.1f} ГиБ"
                     local.append(line)
                     context["device"][total+"_gib"]=round(device[total]/2**30,2)
                     context["device"][free+"_gib"]=round(device[free]/2**30,2)
             if device["charging"] is not None:
                 local.append("Питание подключено." if device["charging"] else "Работает от батареи.")
         else:
-            local.append(f"{device_id} · Свежего замера нет.")
+            local.append(f"{device_id} Свежего замера нет.")
         if device.get("windows_version"):
             local.append("Windows: "+device["windows_version"]+("." if not device.get("software") else "."))
         if device.get("uptime") is not None:
@@ -362,5 +362,5 @@ def assistant_reply(advisor, snap, device_id, question, external, history, opera
         context["recent_commands"]=[{"status":c["status"],"exit_code":c.get("exit_code")} for c in recent_commands[:3]]
     response=advisor.chat(context,operators)
     if not response.get("ai"):
-        brief["source"]="Сводка LabWatch · ИИ не ответил"
+        brief["source"]="Сводка LabWatch ИИ не ответил"
     return brief | response

@@ -43,7 +43,7 @@ func cleanup(root string)error{
  return os.Remove(root)
 }
 func verifyConnection()error{
- fmt.Println("LabWatch",version,"· проверка",server+"/health")
+ fmt.Println("LabWatch",version,"проверка",server+"/health")
  v,err:=checkServer(context.Background())
  if err!=nil{return fmt.Errorf("Проверка сети до активации: %w",err)}
  fmt.Println("LabWatch доступен. Сервер",v)
@@ -87,7 +87,7 @@ func install(m *mgr.Mgr,root string)error{
  if err=os.WriteFile(filepath.Join(access,"device.json"),raw,0600);err!=nil{return err}
  if err=s.Start();err!=nil{return err}
  ok=true
- fmt.Println("Агент установлен для",c.Device,"· ожидаю первый замер")
+ fmt.Println("Агент установлен для",c.Device,"ожидаю первый замер")
  // Service-side proxy discovery and the initial hardware inventory may run
  // longer than the interactive preflight. Never retry a consumed pairing code.
  for n:=0;n<120;n++{
@@ -155,16 +155,16 @@ func main(){
   base,_:=windows.KnownFolderPath(windows.FOLDERID_ProgramFiles,0)
   if !strings.EqualFold(src,filepath.Join(base,name,"LabWatch.exe")){
    if plainDir(filepath.Join(base,name)) && plainDir(filepath.Join(base,name,"access")){
-    if prompt("LabWatch · Управление","LabWatch уже установлен. Удалить службу и локальный ключ с этого компьютера? «Нет» оставит всё без изменений. Доступ в кабинете отзывается отдельно.",0x134)!=6{return}
+    if prompt("LabWatch — Управление","LabWatch уже установлен. Удалить службу и локальный ключ с этого компьютера? «Нет» оставит всё без изменений. Доступ в кабинете отзывается отдельно.",0x134)!=6{return}
     os.Args=[]string{src,"remove"}
-   }else if prompt("LabWatch","Установить службу диагностики школьного ПК? Она передаёт технические показатели и счётчики системных ошибок в кабинет LabWatch.",0x124)!=6{return}
+   }else if prompt("LabWatch","Подключить этот ПК к LabWatch? Служба передаёт показатели ПК и получает одобренные программы и материалы.",0x124)!=6{return}
   }
  }
  if err=run();err!=nil{
   fmt.Fprintln(os.Stderr,err)
-  if gui{prompt("LabWatch · Нужна проверка",err.Error(),0x30)}
+  if gui{prompt("LabWatch — Нужна проверка",err.Error(),0x30)}
   os.Exit(1)
  }
  if gui && elevated && len(os.Args)==2 && os.Args[1]=="remove"{prompt("LabWatch","Служба и локальный ключ удалены. Проверьте отзыв доступа в кабинете.",0x40);return}
- if gui && elevated{prompt("LabWatch","Готово. Проверьте состояние устройства и заявки в кабинете.",0x40)}
+ if gui && elevated{prompt("LabWatch","Готово. Откройте кабинет LabWatch.",0x40)}
 }

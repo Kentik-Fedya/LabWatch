@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from .store import Store, Fault, digest
-from . import portal,software,lending,panel,login_guard,materials
+from . import portal,software,lending,panel,login_guard,materials,web_session
 from .assistant import ModelSettings
 from .panel import routes,installer_available
 from fastapi.exceptions import RequestValidationError
@@ -128,6 +128,7 @@ class Sim(Body):
 def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_config=None,surface="combined",settings_master=None):
  if surface not in ("combined","staff","agent","cloud") or (surface=="agent" and (demo or ai_config is not None)) or (surface=="cloud" and (demo or admin_token is not None)):raise ValueError("Invalid server surface")
  store=Store(db_path,clock=clock) if clock else Store(db_path)
+ web_session.init(store.db)
  settings=ModelSettings(store,ai_config,settings_master)
  if demo:store.seed_demo()
  @asynccontextmanager
@@ -174,7 +175,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
    # Check access before buffering the larger upload body.
    try:
     auth=request.headers.get("authorization")
-    staff(account(request,auth),auth)
+    staff(request,account(request,auth),auth)
    except (HTTPException,Fault) as err:
     return JSONResponse({"detail":err.detail},status_code=getattr(err,"status_code",None) or err.status)
   raw=request.headers.get("content-length")
@@ -197,6 +198,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   return auth[7:]
  def account(request:Request,authorization:Annotated[str|None,Header()]=None):
   if not authorization:raise HTTPException(401,"Требуется вход")
+  if authorization.startswith("Tab "):return web_session.resolve(store,request,surface,authorization[4:])
   scopes=[("key:"+login_guard.source(request,surface),login_guard.LIMIT)]
   with store.lock:
    try:token=bearer(authorization)
@@ -213,12 +215,16 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
     login_guard.check(c,store.clock(),scopes)
     login_guard.fail(c,store.clock(),scopes)
   raise HTTPException(401,"Нужен действующий ключ доступа")
- def staff(identity:Annotated[dict,Depends(account)],authorization:Annotated[str|None,Header()]=None):
+ def staff(request:Request,identity:Annotated[dict,Depends(account)],authorization:Annotated[str|None,Header()]=None):
   if identity["role"]!="curator":raise HTTPException(403,"Этот раздел доступен куратору")
+  if hasattr(request.state,"web_auth"):return identity|{"credential":request.state.web_auth[2]}
   h=digest(bearer(authorization))
   with store.lock:
    row=store.db.execute("SELECT binding FROM sessions WHERE hash=? AND owner=?",(h,identity["id"])).fetchone()
   return identity|{"credential":row[0] if row else h}
+ @app.post("/api/tab")
+ def web_login(request:Request,response:Response,user:Annotated[dict,Depends(account)]):
+  return web_session.issue(store,request,response,surface,user)
  def actor(identity):return identity["role"]+":"+identity["id"]
  def agent_token(authorization:Annotated[str|None,Header()]=None):return bearer(authorization)
  routes(app,store,staff,account,actor,settings,surface)

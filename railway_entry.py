@@ -43,7 +43,7 @@ def snapshot_before_upgrade(db):
     """A failed copy/check must prevent opening the old database for migration."""
     import sqlite3, tempfile
     from contextlib import closing
-    dest=db.with_name("pilot.before-0.9.2.sqlite3")
+    dest=db.with_name("pilot.before-0.9.3.sqlite3")
     if not db.is_file() or dest.exists():
         return
     fd,tmp=tempfile.mkstemp(dir=db.parent,prefix=".snapshot-")
@@ -55,7 +55,7 @@ def snapshot_before_upgrade(db):
             if dst.execute("PRAGMA integrity_check").fetchall()!=[("ok",)]:
                 raise RuntimeError("Invalid backup")
         os.replace(tmp,dest)
-        print("LabWatch pre-0.9.2 SQLite snapshot verified",flush=True)
+        print("LabWatch pre-0.9.3 SQLite snapshot verified",flush=True)
     finally:
         Path(tmp).unlink(missing_ok=True)
 

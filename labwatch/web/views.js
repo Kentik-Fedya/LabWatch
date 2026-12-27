@@ -21,8 +21,8 @@ const uiIcons={
  team:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 3.5a4 4 0 0 1 0 7.5m2 3a5 5 0 0 1 4 5v2"/>',
  issued:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 12l3 3 6-6"/>',
  person:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/><path d="M5 19q7-9 14 0"/>',
- logout:'<path d="M6 5a9 9 0 1 0 12 0M12 2v10"/>',
- download:'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h4"/>',
+ logout:'<path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5m5-5H9"/>',
+ download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
  battery:'<rect x="1" y="6" width="19" height="12" rx="2"/><path d="M23 10v4"/><rect x="4" y="9" width="11" height="6" rx=".7" fill="currentColor" stroke="none"/>'
 };
 function overview(){
@@ -33,7 +33,7 @@ function overview(){
  '</div>'+btn('readiness-go','Проверить')+'</section>':
  '<section class="first-run">'+ico('devices')+'<div><h2>Подключите первый ноутбук</h2><p>'+(isAdmin()?'Введите ID и кабинет. Скачайте персональный файл для Windows и запустите его на учебном ПК.':'Попросите администратора подключить ноутбук. После первого замера здесь появятся показатели.')+'</p></div></section>';
  const loans=snap.loans.filter(l=>l.returned==null);
- const current=loans.length?panel('На руках · '+loans.length,'<div class="panel-body">'+loans.slice(0,6).map(l=>'<div class="account-row"><strong>'+e(l.device_id)+'</strong><span>'+e(l.borrower)+'</span><span>'+dt(l.opened)+' МСК</span></div>').join('')+'</div>','<button class="link-button" data-action="nav" data-page="checkout">Вся история</button>'):'';
+ const current=loans.length?panel('На руках '+loans.length,'<div class="panel-body">'+loans.slice(0,6).map(l=>'<div class="account-row"><strong>'+e(l.device_id)+'</strong><span>'+e(l.borrower)+'</span><span>'+dt(l.opened)+' МСК</span></div>').join('')+'</div>','<button class="link-button" data-action="nav" data-page="checkout">Вся история</button>'):'';
  return stats()+pupilReports()+current+band+(snap.devices.length?panel('Устройства',tableDevices(snap.devices.slice(0,8)),btn('nav-devices','Все устройства','','link-button')):'')+
  (snap.devices.length?panel('Активные инциденты',tableInc(active().slice(0,8))):'')
 }
@@ -71,9 +71,9 @@ function agents(){
  const choices=groups.map(([key,label,match])=>'<button type="button" class="chip" data-action="agent-filter" data-id="'+key+'" aria-pressed="'+(desk.agentGroup===key)+'">'+label+' <span>'+list.filter(match).length+'</span></button>').join('');
  const rows=ds.map(d=>{
   const version=d.agent_version?'v'+e(d.agent_version):d.fresh?'Прежняя версия':d.connected?'Ожидает замер':d.pair_pending?'Ожидает установки':'Нет привязки';
-  const info=d.checking?'Ждём ответ агента…':d.check_timeout?'Нет ответа на запрос':d.paused?(d.control_at?'Пауза подтверждена':'Ожидаем подтверждение'):d.checked_at?'Проверен · '+dt(d.checked_at):d.last_seen?'Замер · '+dt(d.last_seen):'';
+  const info=d.checking?'Ждём ответ агента…':d.check_timeout?'Нет ответа на запрос':d.paused?(d.control_at?'Пауза подтверждена':'Ожидаем подтверждение'):d.checked_at?'Проверен '+dt(d.checked_at):d.last_seen?'Замер '+dt(d.last_seen):'';
   const problem=active().find(i=>i.device_id===d.id);
-  return '<article class="agent-row"><div><strong>'+e(d.id)+'</strong> '+deviceBadge(d)+' · '+e(d.room)+'<p class="muted small">'+(d.id!==d.label?e(d.label)+' · ':'')+version+'</p></div>'+
+  return '<article class="agent-row"><div><strong>'+e(d.id)+'</strong> '+deviceBadge(d)+' '+e(d.room)+'<p class="muted small">'+(d.id!==d.label?e(d.label)+' ':'')+version+'</p></div>'+
    '<div><p class="small muted">'+e(info)+'</p>'+(problem?btn('incident',e(problem.title),problem.id,'link-button'):'')+'</div>'+
    '<div class="actions">'+(d.agent_version&&d.fresh&&!d.checking?btn('diagnose','Проверить сейчас',d.id,'flat btn-sm'):'')+
    (d.agent_version?btn(d.paused?'resume':'pause',d.paused?'Возобновить':'Пауза',d.id,'flat btn-sm'):'')+

@@ -9,7 +9,7 @@ function btn(action,title,id='',style='secondary'){
 function go(section){
  hideDialog();selectedIncident=null;desk.detail=null;page=section;clearError();render();
  window.scrollTo(0,0);
- if(section==='settings'||section==='software')loadPane(section);
+ if(section==='settings')loadPane(section);
 }
 function modalInfo(text,err=false){
  const el=$('#modal-message');
@@ -18,21 +18,15 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.9.2')+'.exe';
- const command='.\\'+filename+' install';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.9.3')+'.exe';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
- const help='<p>Откройте скачанный файл двойным щелчком и подтвердите установку в Windows. Можно также выполнить команду из папки с файлом в PowerShell от имени администратора.</p>'+
-  '<div class="code-row"><pre class="secret" id="install-command">'+command+'</pre>'+btn('copy','Копировать','install-command','flat')+'</div>';
  showDialog(dlgTop('Подключение '+d.id)+
-  '<p>Windows 10/11 · x64. Скачайте файл только на нужный ноутбук. Привязка сработает на первом ПК, который активирует код до <strong>'+e(new Date(d.expires*1000).toLocaleTimeString('ru-RU'))+'</strong>.</p>'+
-  '<p class="note">Служба LabWatch автоматически запустится вместе с Windows. Она передаёт технические показатели и число системных ошибок. Содержимое файлов, экран и ввод с клавиатуры не собираются.</p>'+
-  '<div class="actions">'+btn('installer',ico('download')+' Скачать '+filename,'','primary')+btn('qr','QR-метка',d.id,'flat')+btn('pair-new','Новый код',d.id,'flat')+'</div>'+help+
-  '<details><summary>Если сервер недоступен</summary><p>Проверьте связь в PowerShell из папки с файлом. Проверка не расходует код и не устанавливает службу.</p>'+
-  '<div class="code-row"><pre class="secret" id="check-command">.\\'+filename+' check</pre>'+btn('copy','Копировать','check-command','flat')+'</div>'+
-  '<p>Если браузер добавил номер копии, укажите её точное имя. При повторном тайм-ауте сообщите IT номер WinHTTP. Новая загрузка с тем же кодом не продлевает срок.</p></details>'+
-  '<p class="small muted">Используйте последнюю загрузку. Если агент уже установлен, проверьте его статус до переустановки. Для старого агента v0.6 используйте .\\install-agent.ps1 -Mode Remove из его архива. При блокировке неподписанного файла обратитесь к IT.</p>'+
-  '<p id="pair-status" class="note">Ожидаем первый замер</p>'+modalMsg);
+  '<div class="setup-flow"><p>Откройте файл на <strong>'+e(d.id)+'</strong> и подтвердите установку в Windows.</p>'+
+  btn('installer',ico('download')+' Скачать для Windows','','primary')+
+  '<div class="setup-caption"><span>Windows 10/11 x64</span><span id="pair-status">Ожидаем подключение</span></div>'+
+  '<details><summary>Что делает агент?</summary><p class="small muted">Запускается вместе с Windows, передаёт показатели ПК и число ошибок, получает одобренные программы и материалы. Экран и нажатия клавиш не записывает.</p></details>'+
+  '<div class="setup-links">'+btn('qr','QR-метка',d.id,'link-button')+btn('pair-new','Новый код',d.id,'link-button')+'</div></div>'+modalMsg);
  const download=$('[data-action="installer"]');
  download.onclick=async ev=>{
   ev.stopPropagation();if(download.disabled)return;
@@ -44,7 +38,7 @@ function deviceSetup(d){
    const link=document.createElement('a');const fileUrl=URL.createObjectURL(file);
    link.href=fileUrl;link.download=filename;document.body.append(link);link.click();link.remove();
    setTimeout(()=>URL.revokeObjectURL(fileUrl),30000);
-   modalInfo('Скачивание запущено. После установки удалите скачанный файл.');
+   modalInfo('После установки удалите скачанный файл.');
   }catch(err){if(download.isConnected)modalInfo(err.message,true)}
   finally{download.disabled=false;download.innerHTML=original}
  };
@@ -61,7 +55,9 @@ function editDevice(id){
   '<button class="primary">Сохранить</button></form>'+modalMsg);
 }
 function newPair(id){
- showDialog(dlgTop('Подключить заново')+'<p>Для '+e(id)+' будет подготовлен новый установщик. Прошлый код загрузки станет недействительным. Действующий агент потеряет доступ после привязки нового.</p><form id="pair-form" data-id="'+e(id)+'">'+pairOptions()+'<button class="primary">Создать установщик</button></form>'+modalMsg)
+ showDialog(dlgTop('Подключить '+id+' заново')+
+  '<form id="pair-form" data-id="'+e(id)+'"><p>Предыдущий код сразу перестанет действовать. Старый агент отключится после привязки нового.</p>'+
+  '<div class="repair-choice">'+pairOptions()+'</div><button class="primary">Создать установщик</button></form>'+modalMsg)
 }
 function uptimeText(sec){
  const s=Number(sec||0),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
@@ -79,7 +75,7 @@ function commandHistory(id){
  if(!list.length)return '<p class="small muted">Команд на этом ПК ещё не было.</p>';
  return list.map(c=>{
   const cls=c.status==='done'?'ready':c.status==='failed'||c.status==='expired'?'attention':c.status==='cancelled'?'paused':c.status==='running'?'waking':'unknown';
-  return '<div class="terminal-entry"><div class="terminal-head"><span class="badge '+cls+'">'+e(cmdStates[c.status]||c.status)+'</span><span class="small muted">'+dt(c.created)+(c.finished?' · '+dt(c.finished):'')+(c.exit_code!=null?' · код '+e(c.exit_code):'')+'</span>'+(c.status==='queued'?btn('cancel-command','Отменить',c.id,'flat'):'')+'</div>'+
+  return '<div class="terminal-entry"><div class="terminal-head"><span class="badge '+cls+'">'+e(cmdStates[c.status]||c.status)+'</span><span class="small muted">'+dt(c.created)+(c.finished?' '+dt(c.finished):'')+(c.exit_code!=null?' код '+e(c.exit_code):'')+'</span>'+(c.status==='queued'?btn('cancel-command','Отменить',c.id,'flat'):'')+'</div>'+
    '<pre class="terminal-cmd">'+e(c.command)+'</pre>'+
    (c.output?'<pre class="terminal-out">'+e(c.output)+'</pre>':'')+
    (c.error?'<p class="form-error">'+e(c.error)+'</p>':'')+
@@ -117,29 +113,30 @@ function inspect(id,live=false){
  const count=v=>v==null?'Нет доступа':v===30?'30+':v;
  const evs=logs?'<h3>События Windows за 24 часа</h3><div class="detail-grid">'+
  [['Сбои питания',logs.restarts],['Ошибки диска',logs.disk],['Сбои приложений',logs.crashes]].map(([label,v])=>'<div>'+label+'<strong>'+count(v)+'</strong></div>').join('')+
- '</div><p class="small muted">Последняя проверка журнала · '+dt(d.events_at)+'</p>':'';
- let pending=d.checking?'Диагностика запрошена. Ждём агента…':d.check_timeout?'Агент не ответил за минуту. Проверьте связь.':d.checked_at?'Получен ответ на запрос · '+dt(d.checked_at):'';
- if(d.paused)pending=d.control_at?'Пауза подтверждена агентом · '+dt(d.control_at):'Пауза задана. Ждём подтверждения агента.';
+ '</div><p class="small muted">Последняя проверка журнала '+dt(d.events_at)+'</p>':'';
+ let pending=d.checking?'Диагностика запрошена. Ждём агента…':d.check_timeout?'Агент не ответил за минуту. Проверьте связь.':d.checked_at?'Получен ответ на запрос '+dt(d.checked_at):'';
+ if(d.paused)pending=d.control_at?'Пауза подтверждена агентом '+dt(d.control_at):'Пауза задана. Ждём подтверждения агента.';
  if(!d.paused&&managed&&!d.last_seen)pending='Сбор разрешён. Ждём новый замер.';
  const links=active().filter(x=>x.device_id===id).map(x=>btn('incident',e(x.title),x.id,'flat')).join('');
- const controls='<div class="actions">'+(managed&&!d.paused&&d.fresh&&!d.checking?btn('diagnose','Проверить сейчас',id,'primary'):'')+
- btn('ask-device',ico('assistant')+' Спросить помощника',id)+btn('qr','QR-метка',id)+
+ const controls='<div class="actions agent-actions">'+(managed&&!d.paused&&d.fresh&&!d.checking?btn('diagnose','Проверить сейчас',id,'primary'):'')+
+ btn('ask-device','Спросить Луча',id)+btn('qr','QR-метка',id)+
  (!d.issued?'':btn('nav-loans','К выдаче',id,'flat'))+'</div>';
- const management=real&&admin?'<h3>Управление агентом</h3><div class="actions">'+
- btn('edit-device','Название и кабинет',id,'flat')+
+ const management=real&&admin?'<h3>Управление агентом</h3><div class="actions agent-actions">'+
+ btn('edit-device','Название и кабинет',id)+
  (managed?btn(d.paused?'resume':'pause',d.paused?'Возобновить сбор':'Приостановить сбор',id):'')+
  (snap.installer?btn('pair-new','Подключить заново',id):'')+
  (!managed&&!snap.installer?btn('rotate-token','Перевыпустить токен',id,'flat'):'')+(d.connected||d.pair_pending?btn('detach','Отозвать доступ',id,'danger'):'')+btn('remove','Удалить из парка',id,'danger')+
- '</div><p class="small muted">Пауза оставляет только проверку разрешения на сбор. Отзыв остановит связь. Для удаления службы на ПК откройте скачанный установщик ещё раз и подтвердите удаление.</p>':'';
- const meta=[d.windows_version?'Windows: '+e(d.windows_version):'',d.uptime!=null?'Работает: '+uptimeText(d.uptime):'',d.network!=null?'Сеть: '+(d.network?'доступна':'нет'):''].filter(Boolean).join(' · ');
- const software=d.software?.length?'<details id="pc-apps"><summary>Установленные программы · '+d.software.length+'</summary><p class="small">'+e(d.software.join(', '))+'</p>'+(d.software_at?'<p class="small muted">Снимок · '+dt(d.software_at)+'</p>':'')+'</details>':'';
- const html=dlgTop(d.label)+'<p class="muted">'+e(id)+' · '+e(d.room)+' · '+(real?(managed?'Агент '+e(d.agent_version):'Реальный ПК'):'Симуляция')+'</p>'+
+ '</div>':'';
+ const meta=[d.windows_version?'Windows: '+e(d.windows_version):'',d.uptime!=null?'Работает: '+uptimeText(d.uptime):'',d.network!=null?'Сеть: '+(d.network?'доступна':'нет'):''].filter(Boolean).join(' ');
+ const software=d.software?.length?'<details id="pc-apps"><summary>Установленные программы '+d.software.length+'</summary><p class="small">'+e(d.software.join(', '))+'</p>'+(d.software_at?'<p class="small muted">Снимок '+dt(d.software_at)+'</p>':'')+'</details>':'';
+ const subtitle=[d.label===id?'':id,d.room,real?(managed?'Агент '+d.agent_version:''):'Симуляция'].filter(Boolean).map(e);
+ const html=dlgTop(d.label)+'<div class="device-meta">'+subtitle.map(x=>'<span>'+x+'</span>').join('')+'</div>'+
  (meta?'<p class="small muted">'+meta+'</p>':'')+
- '<div class="detail-grid"><div>Состояние<strong>'+deviceBadge(d)+'</strong></div><div>CPU'+metric(d.cpu)+'</div><div>ОЗУ'+metric(d.ram)+capacity(d.ram_total,d.ram_available)+'</div><div>Диск'+metric(d.disk)+capacity(d.disk_total,d.disk_free)+'</div><div>Заряд<strong>'+batteryMetric(d)+'</strong></div><div>Последний замер<strong>'+dt(d.last_seen)+'</strong></div>'+(real?'<div>Температура<strong>'+(d.temperature!=null?e(Number(d.temperature).toFixed(1))+' °C':'—')+'</strong></div><div>SMART диска<strong>'+e(d.disk_health?smartNames[d.disk_health]||d.disk_health:'—')+'</strong></div>':'')+'</div>'+
- (real&&!d.fresh?'<p class="small muted">Нет свежего замера. Проверьте питание и связь с агентом.</p>':
-  real&&d.ram_total==null?'<p class="small muted">Агент не передал объём ОЗУ. Для показателей в ГиБ нужна версия 0.8.9 или новее.</p>':'')+
+ (real&&!d.last_seen&&!d.fresh?'<div class="waiting-agent">'+deviceBadge(d)+'</div>':
+ '<div class="detail-grid"><div>Состояние<strong>'+deviceBadge(d)+'</strong></div><div>CPU'+metric(d.cpu)+'</div><div>ОЗУ'+metric(d.ram)+capacity(d.ram_total,d.ram_available)+'</div><div>Диск'+metric(d.disk)+capacity(d.disk_total,d.disk_free)+'</div><div>Заряд<strong>'+batteryMetric(d)+'</strong></div><div>Последний замер<strong>'+dt(d.last_seen)+'</strong></div>'+(real?'<div>Температура<strong>'+(d.temperature!=null?e(Number(d.temperature).toFixed(1))+' °C':'—')+'</strong></div><div>SMART диска<strong>'+e(d.disk_health?smartNames[d.disk_health]||d.disk_health:'—')+'</strong></div>':'')+'</div>')+
+ (real&&!d.fresh&&d.last_seen?'<p class="small muted">Нет свежего замера.</p>':'')+
  (d.fresh&&d.charging!=null?'<p>'+(d.charging?'Питание подключено':'Работает от батареи')+'</p>':'')+software+
- (d.readiness_reason?'<p class="note">'+e(d.readiness_reason)+'</p>':'')+
+ (d.readiness_reason&&(d.last_seen||d.fresh)?'<p class="note">'+e(d.readiness_reason)+'</p>':'')+
  (pending?'<p class="note">'+e(pending)+'</p>':'')+evs+
  (links?'<div class="actions">'+links+'</div>':'')+controls+management+terminalSection(d)+modalMsg;
  if(live){
@@ -250,7 +247,7 @@ function updateDesk(){
  if($('#dialog').open&&$('#lesson-status'))lessonProgress();
  if(page==='assistant')refreshChecks();
  if(page==='assistant'||$('#mini')?.hidden===false)editionProgress();
- if(page==='software'&&!busy&&!$('#dialog').open&&Date.now()-lastPointer>750)loadPane('software');
+
  if(page==='agents'&&document.activeElement?.id==='agent-filter'&&!$('#dialog').open&&!busy&&Date.now()-lastPointer>750){
   const content=document.createElement('template');content.innerHTML=agents();
   const live=$('#view .panel-body');
@@ -268,6 +265,6 @@ function updateDesk(){
   const used=d?.paired_at>=desk.setup.expires-600;
   const dl=$('[data-action="installer"]');
   if(dl&&!pending)dl.disabled=true;
-  $('#pair-status').textContent=accepted?'Первый замер получен · '+dt(d.last_seen):pending?'До истечения кода · '+Math.floor(remain/60)+':'+String(remain%60).padStart(2,'0'):used?'Привязка выполнена. Ожидаем первый замер…':'Код больше не действует. Нажмите «Новый код» и скачайте свежий файл.'
+  $('#pair-status').textContent=accepted?'Подключено в '+dt(d.last_seen):pending?'Код действует ещё '+Math.floor(remain/60)+':'+String(remain%60).padStart(2,'0'):used?'Привязка выполнена. Ожидаем первый замер…':'Код больше не действует. Нажмите «Новый код» и скачайте свежий файл.'
  }
 }

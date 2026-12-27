@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={...uiIcons,sim:'<path d="M9 3h6m-5 0v7L4 20h16l-6-10V3M7 15h10"/>'};
 const ico=name=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(icons[name]||icons.incidents)+'</svg>';
-const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','nodes'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistantNew'],['software','Установки','software'],['settings','Настройки','settings'],['sim','Тестовый стенд','sim']];
+const nav=[['overview','Обзор','overview'],['devices','Устройства','devices'],['agents','Агенты','nodes'],['readiness','Готовность','readiness'],['incidents','Инциденты','incidents'],['journal','Журнал','journal'],['assistant','Помощник','assistantNew'],['settings','Настройки','settings'],['sim','Тестовый стенд','sim']];
 const states={paused:'Пауза',ready:'Готов',issued:'Выдан',offline:'Нет связи',sleep_expected:'Сон ожидается',waking:'Пробуждается',attention:'Требует внимания',unknown:'Ожидает агента',resolved:'Устранён',human:'Передан человеку',queued:'Одобрено',running:'Исполняется',verify:'Проверяется',succeeded:'Подтверждено',failed:'Не устранён',cancelled:'Отменено'};
 try{sessionStorage.removeItem('labwatch_key')}catch{}
 for(const el of document.querySelectorAll('.brand-symbol'))el.innerHTML=ico('brand');
@@ -16,30 +16,36 @@ function clearError(){$('#error').classList.add('hidden')}
 async function api(path,body,opts={}){
  const sentToken=token,epoch=generation;
  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),path==='/api/materials'||path.includes('ai/')||path.includes('assistant')||path.includes('explain')?45000:20000);
- let response;try{response=await fetch(path,{signal:ctrl.signal,method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),...opts})}catch(err){throw new Error(err.name==='AbortError'?'Сервер долго отвечает. Проверьте результат перед повтором.':'Нет связи с LabWatch. Проверьте подключение.')}finally{clearTimeout(timer)}
+ let response;try{response=await fetch(path,{signal:ctrl.signal,method:body===undefined?'GET':'POST',headers:{Authorization:authHeader(),...(Date.now()-lastActivity<30000?{"X-LW-Active":"1"}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),...opts})}catch(err){throw new Error(err.name==='AbortError'?'Сервер долго отвечает. Проверьте результат перед повтором.':'Нет связи с LabWatch. Проверьте подключение.')}finally{clearTimeout(timer)}
  if(epoch!==generation||sentToken!==token)throw new Error('Сеанс завершён');
  if(response.status===401){lock();const message='Войдите с действующим личным ключом или паролем';$('#login-error').textContent=message;throw new Error(message)}
  if(!response.ok){let detail;try{detail=(await response.json()).detail}catch{detail='HTTP '+response.status}throw new Error(typeof detail==='string'?detail:'Проверьте введённые данные')}
  return response;
 }
 async function json(path,body){const epoch=generation;const value=await (await api(path,body)).json();if(epoch!==generation)throw Error('Сеанс завершён');return value}
+function authHeader(){return token.startsWith('Tab ')?token:'Bearer '+token}
+function rememberTab(){
+ if(!token.startsWith('Tab '))return;
+ try{sessionStorage.setItem('lw.tab',JSON.stringify({id:token.slice(4),page,at:lastActivity}))}catch{}
+}
 function lock(){
- if(token&&$('#shell').classList.contains?.('hidden')===false)fetch('/api/logout',{method:'POST',headers:{Authorization:'Bearer '+token},keepalive:true}).catch(()=>{});
+ try{sessionStorage.removeItem('lw.tab')}catch{}
+ if(token&&$('#shell').classList.contains?.('hidden')===false)fetch('/api/logout',{method:'POST',headers:{Authorization:authHeader()},keepalive:true}).catch(()=>{});
  window.resetMini?.();generation++;resetDesk();filter='';simData={};busy=false;clearError();$('#toast').classList.add('hidden');$('#login-error').textContent='';applyTheme('light');token='';snap=null;page='overview';refreshed=false;readyResult=null;registerData={device_code:'',label:'',room:'Кабинет A'};resetScan();hideDialog();selectedIncident=null;detailExplanation=null;$('#dialog-content').innerHTML='';$('#view').innerHTML='';$('#nav').innerHTML='';$('#subtitle').textContent='';$('#username').value='';$('#key').value='';$('#shell').classList.add('hidden');$('#login').classList.remove('hidden');$('#chat-tools').innerHTML='';applyTheme('blue')}
 function openShell(){$('#login').classList.add('hidden');$('#shell').classList.remove('hidden')}
 function deviceBadge(d){return badge(d.state)+(d.issued&&d.state!=='issued'?' '+badge('issued'):'')}
 function badge(s){return '<span class="badge '+e(s)+'">'+e(states[s]||s)+'</span>'}
 const dt=t=>t==null?'—':new Date(t*1000).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
-const metric=(x,battery=false)=>x==null?'—':'<div class="metric">'+Math.round(x)+' %<div class="metric-track"><div class="metric-fill '+((battery?x<20:x>=95)?'bad':(battery?x<30:x>=85)?'warn':'')+'" style="width:'+Math.max(0,Math.min(100,x))+'%"></div></div></div>';
+const metric=(x,battery=false)=>x==null?'<strong>—</strong>':'<div class="metric">'+Math.round(x)+' %<div class="metric-track"><div class="metric-fill '+((battery?x<20:x>=95)?'bad':(battery?x<30:x>=85)?'warn':'')+'" style="width:'+Math.max(0,Math.min(100,x))+'%"></div></div></div>';
 const batteryMetric=d=>d.fresh&&d.battery!=null?'<span class="battery '+(d.battery<30?'red':'')+'" title="'+(d.charging==null?'Питание неизвестно':d.charging?'Питание подключено':'Работает от батареи')+'">'+ico('battery')+Math.round(d.battery)+' %</span>':(d.last_battery==null?'—':'<span class="muted small" title="Последний замер; не текущий заряд">посл. '+Math.round(d.last_battery)+' %</span>');
 const panel=(title,body,action='')=>'<section class="panel"><div class="panel-heading"><h2>'+e(title)+'</h2>'+action+'</div>'+body+'</section>';
 const rooms=()=>[...new Set((snap?.devices||[]).map(d=>d.room))];
 function roomOptions(selected){return rooms().length?rooms().map(r=>'<option '+(r===selected?'selected':'')+' value="'+e(r)+'">'+e(r)+'</option>').join(''):'<option value="">Нет кабинетов</option>'}
 const active=()=>snap.incidents.filter(i=>i.resolved==null);
 function incStatus(i){if(i.resolved!=null)return 'resolved';if(i.job&&['queued','running','verify','failed'].includes(i.job.status))return i.job.status;if(i.human)return 'human';return i.kind==='offline'?'offline':'attention'}
-function showDialog(html){$('#dialog-content').innerHTML=html;const d=$('#dialog');if(!d.open)d.showModal()}
+function showDialog(html){$('#dialog-content').innerHTML=html;const d=$('#dialog');if(!d.open){d.showModal();d.querySelector?.('h2')?.focus?.({preventScroll:true})}}
 function hideDialog(){desk.detail=null;desk.setup=null;if($('#dialog').open)$('#dialog').close()}
-function dlgTop(title){return '<div class="dialog-top"><h2 id="modal-heading">'+e(title)+'</h2><button class="close" data-action="close" aria-label="Закрыть">'+ico('close')+'</button></div>'}
+function dlgTop(title){return '<div class="dialog-top"><h2 id="modal-heading" tabindex="-1">'+e(title)+'</h2><button class="close" data-action="close" aria-label="Закрыть">'+ico('close')+'</button></div>'}
 
 function tableInc(list){return '<div class="table-wrap"><table><thead><tr><th>Время</th><th>Устройство</th><th>Кабинет</th><th>Описание</th><th>Статус</th><th>Действие</th></tr></thead><tbody>'+list.map(i=>'<tr><td>'+dt(i.opened)+'</td><td class="device-id">'+e(i.device_id)+'</td><td>'+e(i.room)+'</td><td>'+e(i.title)+'</td><td>'+badge(incStatus(i))+'</td><td><button class="secondary btn-sm" data-action="incident" data-id="'+i.id+'">Открыть</button></td></tr>').join('')+'</tbody></table>'+(!list.length?'<div class="empty">Нет инцидентов в этом списке.</div>':'')+'</div>'}
 function localReadiness(){
@@ -51,8 +57,8 @@ const isAdmin=()=>snap?.staff?.role==='curator';
 
 function checkout(){
  const open=snap.loans.filter(l=>l.returned==null), closed=snap.loans.filter(l=>l.returned!=null);
- const rows=(list,ret)=>'<div class="table-wrap"><table><thead><tr><th>Устройство</th><th>Ученик</th><th>Взял · МСК</th><th>Сдал · МСК</th>'+(ret?'<th>Действие</th>':'')+'</tr></thead><tbody>'+list.map(l=>'<tr><td class="device-id">'+e(l.device_id)+'</td><td>'+e(l.borrower)+'</td><td>'+dt(l.opened)+'</td><td>'+dt(l.returned)+'</td>'+(ret?'<td><button class="secondary btn-sm" data-action="quick-return" data-id="'+e(l.device_id)+'" data-loan="'+e(l.id)+'">Вернуть</button></td>':'')+'</tr>').join('')+'</tbody></table>'+(!list.length?'<div class="empty">Нет записей.</div>':'')+'</div>';
- return panel('На руках · '+open.length,rows(open,true))+panel('История возвратов',rows(closed,false));
+ const rows=(list,ret)=>'<div class="table-wrap"><table><thead><tr><th>Устройство</th><th>Ученик</th><th>Взял МСК</th><th>Сдал МСК</th>'+(ret?'<th>Действие</th>':'')+'</tr></thead><tbody>'+list.map(l=>'<tr><td class="device-id">'+e(l.device_id)+'</td><td>'+e(l.borrower)+'</td><td>'+dt(l.opened)+'</td><td>'+dt(l.returned)+'</td>'+(ret?'<td><button class="secondary btn-sm" data-action="quick-return" data-id="'+e(l.device_id)+'" data-loan="'+e(l.id)+'">Вернуть</button></td>':'')+'</tr>').join('')+'</tbody></table>'+(!list.length?'<div class="empty">Нет записей.</div>':'')+'</div>';
+ return panel('На руках '+open.length,rows(open,true))+panel('История возвратов',rows(closed,false));
 }
 function tokenDialog(id,key){desk.detail=null;selectedIncident=null;detailExplanation=null;showDialog(dlgTop('Токен устройства')+'<p>ID: <b>'+e(id)+'</b>. Скопируйте ключ сейчас. Он не отображается повторно.</p><pre class="secret" id="token-code">'+e(key)+'</pre><button class="primary" data-action="copy-token">Скопировать токен</button><p class="note">На Windows распакуйте архив агента, запустите Install-LabWatch.cmd от имени администратора, укажите HTTPS-адрес <b>'+e(location.origin)+'</b>, ID и этот токен. Не вводите ключ сотрудника на учебном ПК.</p>')}
 function readiness(){
@@ -75,6 +81,7 @@ function render(){
  const curator=isAdmin();
  if(!curator&&page!=='settings')page='student';
  if(curator&&(page==='student'||(page==='sim'&&!snap.demo)))page='overview';
+ rememberTab();
  const items=curator?nav.filter(([key])=>key!=='sim'||snap.demo):[['student','Мой ноутбук','devices'],['settings','Настройки','settings']];
  const navEl=$('#nav'),previousScroll=navEl.scrollLeft;
  navEl.innerHTML=items.map(([key,title,icon])=>'<button type="button" class="nav-button '+(page===key?'active':'')+'" data-action="nav" data-page="'+key+'" '+(page===key?'aria-current="page"':'')+'>'+ico(icon)+e(title)+'</button>').join('');
@@ -83,13 +90,13 @@ function render(){
  const account=$('#subtitle'),role=roleLabel[snap.staff.role];
  account.innerHTML=ico('person')+'<span><span class="account-name">'+e(displayName(snap.staff))+'</span><small>'+e(role)+'</small></span>';
  account.ariaCurrent=page==='profile'?'page':null;
- $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','profile','settings','software'].includes(page));
+ $('#add-device').classList.toggle('hidden',!curator||['devices','assistant','profile','settings'].includes(page));
  $('#connection-text').textContent='';
  window.syncMini?.();
  $('#chat-tools').innerHTML=page==='assistant'?btn('dialogs',ico('history')+' История','','flat btn-sm')+btn('new-chat','<span class="plus-icon" aria-hidden="true"></span>Новый чат','','primary btn-sm'):'';
  $('#shell').classList.toggle('chat-layout',page==='assistant');
  const repairOpen=page==='devices'&&$('#view #repair-hint')?.open;
- $('#view').innerHTML=({overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,profile,settings,software,student})[page]();
+ $('#view').innerHTML=({overview,devices,agents,checkout,readiness,incidents,journal,sim,assistant,profile,settings,student})[page]();
  if(repairOpen&&$('#view #repair-hint'))$('#view #repair-hint').open=true;
  if(page==='assistant')positionChat();
  if(selectedIncident!==null&&$('#dialog').open)renderIncident();
@@ -97,7 +104,7 @@ function render(){
 function renderIncident(){
  const i=snap.incidents.find(x=>x.id===selectedIncident);if(!i){hideDialog();selectedIncident=null;return}
  const j=i.job;
- $('#dialog-content').innerHTML=dlgTop(i.title)+'<p class="muted">'+e(i.device_id)+' • '+e(i.room)+' • '+(i.device_kind==='sim'?'симуляция':'реальный агент')+'</p><div class="detail-grid"><div>Статус<br>'+badge(incStatus(i))+'</div><div>Открыт<br><b>'+dt(i.opened)+'</b></div><div>Закрыт<br><b>'+dt(i.resolved)+'</b></div></div><h3>Диагностика</h3><p class="detail-text">'+e(i.diagnosis)+'</p>'+(i.proposed_action?'<h3 style="margin-top:14px">Разрешённое действие</h3><p>'+e(i.proposed_action)+'. Не затрагивает системные и пользовательские файлы.</p>':'<p class="note">Для этого инцидента автоматическое исправление не предусмотрено.</p>')+(j?'<p class="note"><b>Задача:</b> '+e(states[j.status]||j.status)+'<br>'+e(j.detail||'Ожидается ответ агента')+'</p>':'')+(i.note?'<p class="note">'+e(i.note)+'</p>':'')+'<div class="actions" style="margin-top:18px">'+(i.can_approve?'<button class="primary" data-action="approve" data-id="'+i.id+'">Одобрить исправление</button>':'')+(i.resolved==null&&!i.human&&!['running','verify'].includes(j?.status)?'<button class="secondary" data-action="escalate" data-id="'+i.id+'">Передать специалисту</button>':'')+'<button class="flat" data-action="explain" data-id="'+i.id+'">'+(snap.ai_model?'Объяснить с ИИ':'Объяснить')+'</button></div>'+ (snap.ai_model?'<p class="note">По кнопке обезличенные метрики отправятся во внешний сервис '+e(snap.ai_provider)+'. Может расходовать лимит API. Совет ИИ не исполняется автоматически.</p>':'')+(detailExplanation?'<div class="note"><b>'+e(detailExplanation.source)+'</b><p style="white-space:pre-wrap">'+e(detailExplanation.text)+'</p></div>':'');
+ $('#dialog-content').innerHTML=dlgTop(i.title)+'<p class="muted">'+e(i.device_id)+' '+e(i.room)+(i.device_kind==='sim'?' (симуляция)':'')+'</p><div class="detail-grid"><div>Статус<br>'+badge(incStatus(i))+'</div><div>Открыт<br><b>'+dt(i.opened)+'</b></div><div>Закрыт<br><b>'+dt(i.resolved)+'</b></div></div><h3>Диагностика</h3><p class="detail-text">'+e(i.diagnosis)+'</p>'+(i.proposed_action?'<h3 style="margin-top:14px">Разрешённое действие</h3><p>'+e(i.proposed_action)+'. Не затрагивает системные и пользовательские файлы.</p>':'<p class="note">Для этого инцидента автоматическое исправление не предусмотрено.</p>')+(j?'<p class="note"><b>Задача:</b> '+e(states[j.status]||j.status)+'<br>'+e(j.detail||'Ожидается ответ агента')+'</p>':'')+(i.note?'<p class="note">'+e(i.note)+'</p>':'')+'<div class="actions" style="margin-top:18px">'+(i.can_approve?'<button class="primary" data-action="approve" data-id="'+i.id+'">Одобрить исправление</button>':'')+(i.resolved==null&&!i.human&&!['running','verify'].includes(j?.status)?'<button class="secondary" data-action="escalate" data-id="'+i.id+'">Передать специалисту</button>':'')+'<button class="flat" data-action="explain" data-id="'+i.id+'">'+(snap.ai_model?'Объяснить с ИИ':'Объяснить')+'</button></div>'+ (snap.ai_model?'<p class="note">По кнопке обезличенные метрики отправятся во внешний сервис '+e(snap.ai_provider)+'. Может расходовать лимит API. Совет ИИ не исполняется автоматически.</p>':'')+(detailExplanation?'<div class="note"><b>'+e(detailExplanation.source)+'</b><p style="white-space:pre-wrap">'+e(detailExplanation.text)+'</p></div>':'');
 }
 // Never replace interactive form controls between pointerdown and click/submit.
 function canRefreshView(){
@@ -112,7 +119,7 @@ async function refresh(force=false){
   try{
    const next=await json('/api/state');if(startedToken!==token)return;
    snap=next;$('#connection-dot').classList.remove('disconnected');
-   if(!refreshed||force||(!['assistant','profile','settings','software'].includes(page)&&canRefreshView())){render();refreshed=true}
+   if(!refreshed||force||(!['assistant','profile','settings'].includes(page)&&canRefreshView())){render();refreshed=true}
    else if(selectedIncident!==null&&$('#dialog').open&&!busy)renderIncident();
    if(page==='settings'&&isAdmin()){
     const summary=$('#model-summary');
@@ -146,8 +153,11 @@ $('#login-form').addEventListener('submit',async ev=>{
    token=result.session
   }catch(err){$('#login-error').textContent=err.message;button.disabled=false;return}
  }else token=password.trim();
- const startedToken=token;
- try{const next=await json('/api/state');if(token!==startedToken)return;snap=next;desk.mode=snap.ai_model?'main':'local';lastActivity=Date.now();$('#key').value='';openShell();render();refreshed=true;openSticker()}
+ let startedToken=token;
+ try{
+  const ticket=await json('/api/tab',{});
+  if(ticket.tab)token=startedToken='Tab '+ticket.tab;
+  const next=await json('/api/state');if(token!==startedToken)return;snap=next;desk.mode=snap.ai_model?'main':'local';lastActivity=Date.now();$('#key').value='';openShell();render();refreshed=true;openSticker()}
  catch(err){if(!token||token===startedToken){lock();$('#login-error').textContent=err.message}}
  finally{button.disabled=false}
 });
@@ -221,8 +231,8 @@ document.addEventListener('click',ev=>{
   if(a==='qr'){desk.detail=null;const r=await api('/api/label/'+encodeURIComponent(id));const blob=await r.blob();const url=URL.createObjectURL(blob);showDialog(dlgTop('QR-метка '+id)+'<p>Распечатайте метку и закрепите её на ноутбуке. </p><img class="qr" alt="QR '+e(id)+'" src="'+url+'"><a class="link-button" href="'+url+'" download="'+e(id)+'.svg">Скачать QR</a>');setTimeout(()=>URL.revokeObjectURL(url),120000)}
  })
 });
-document.addEventListener('pointerdown',()=>{lastPointer=lastActivity=Date.now()},true);
-document.addEventListener('keydown',()=>{lastActivity=Date.now()});
+document.addEventListener('pointerdown',()=>{lastPointer=lastActivity=Date.now();rememberTab()},true);
+document.addEventListener('keydown',()=>{lastActivity=Date.now();rememberTab()});
 function pollDashboard(){
  if(!refreshed)return;
  if(token&&Date.now()-lastActivity>15*60*1000){lock();$('#login-error').textContent='Кабинет закрыт после 15 минут бездействия.';return}
@@ -232,3 +242,25 @@ let lastStudentPoll=0;
 document.addEventListener('visibilitychange',()=>{lastStudentPoll=0;pollDashboard()});
 window.addEventListener('online',pollDashboard);
 setInterval(pollDashboard,2500);
+
+async function resumeTab(){
+ let saved;
+ try{saved=JSON.parse(sessionStorage.getItem('lw.tab'))}catch{return}
+ if(!saved||!/^[a-f0-9]{24}$/.test(saved.id)||!Number.isFinite(saved.at)||Date.now()-saved.at>=900000||token)return;
+ const button=$('#login-form button');
+ button.disabled=true;
+ const current=token='Tab '+saved.id;
+ try{
+  lastActivity=saved.at;
+  const next=await json('/api/state');
+  if(token!==current)return;
+  snap=next;
+  page=[...nav.map(n=>n[0]),'student','profile','checkout'].includes(saved.page)?saved.page:'overview';
+  desk.mode=snap.ai_model?'main':'local';openShell();render();refreshed=true;
+  if(page==='settings')loadPane(page);
+  openSticker()
+ }catch(err){
+  if(token===current){token='';$('#login-error').textContent=err.message}
+ }finally{button.disabled=false}
+}
+resumeTab();

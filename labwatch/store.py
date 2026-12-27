@@ -302,7 +302,7 @@ class Store:
    if text not in CHECKS:raise Fault(422,"Доступны только проверка службы и времени ПК")
    cid=uuid.uuid4().hex
    c.execute("INSERT INTO commands(id,device_id,actor,command,status,created,updated) VALUES(?,?,?,?, 'queued',?,?)",(cid,id,actor,text,now,now))
-   self._log(c,actor,"command_queued",id,cid+" · "+str(len(text))+" символов")
+   self._log(c,actor,"command_queued",id,cid+" "+str(len(text))+" символов")
    return {"id":cid,"status":"queued","expires":now+COMMAND_TTL}
  def commands(self,id,limit=20):
   with self.tx() as c:

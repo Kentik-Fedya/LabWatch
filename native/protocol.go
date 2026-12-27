@@ -15,7 +15,7 @@ import (
 )
 
 const server = "https://labwatch-production.up.railway.app"
-const version = "0.9.2"
+const version = "0.9.3"
 const trailer = "\nLABWATCH-PAIR-V1:"
 const validCache = "LabWatch healthy cache v1\n"
 
@@ -108,7 +108,7 @@ func networkFailure(step string,code uint32)error{
  case 12178,12180,12166,12177,12015:reason="Проблема с настройкой прокси Windows. Покажите код администратору сети."
  case 5:reason="Windows отказала в доступе. Покажите это сообщение администратору."
  }
- return fmt.Errorf("%s · WinHTTP %d. %s",step,code,reason)
+ return fmt.Errorf("%s — WinHTTP %d. %s",step,code,reason)
 }
 func(c Config)valid()bool{return deviceID.MatchString(c.Device)&&tokenID.MatchString(c.Token)}
 func(c Config)post(ctx context.Context,path string,body any,dest any)error{

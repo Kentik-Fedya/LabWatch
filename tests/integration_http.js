@@ -34,7 +34,7 @@ const load=async(key)=>{
  const sample=cache_ok=>request('/api/agent/QA-08/telemetry',device,{sample_id:randomUUID().replaceAll('-',''),measured_at:Date.now()/1000,cpu:10,ram:30,disk:25,battery:92,cache_ok,agent_version:'0.8.5',remediation_enabled:true});
  await sample(true);
  const c=await load(admin),s=await load(key);
- assert.equal(c.run("nav.filter(x=>x[0]!=='sim').length"),9);
+ assert.equal(c.run("nav.filter(x=>x[0]!=='sim').length"),8);
  for(const name of [...c.run("nav.map(x=>x[0]).filter(x=>x!=='sim')"),"profile"]){
   c.run("page='"+name+"';render()");assert.ok(c.html().length>40,name);
   if(name==='assistant')assert.doesNotMatch(c.html(),/reasoning-mode|data-action="ai-settings"/);
@@ -78,5 +78,5 @@ const load=async(key)=>{
  await c.run("refresh(false)");
  assert.match(c.run('diagnosisCards(desk.history[0])'),/согласовано/);
  assert.doesNotMatch(c.run('diagnosisCards(desk.history[0])'),/data-action="approve"/);
- console.log('PASS HTTP server + JS, 10 curator views, separate learner, QR, loan, report, return, repair proposal');
+ console.log('PASS HTTP server + JS, 9 curator views, separate learner, QR, loan, report, return, repair proposal');
 })().catch(err=>{console.error(err.message.slice(0,200),err.stack.split('\n').filter(x=>x.startsWith('    at')).join('\n'));process.exitCode=1});

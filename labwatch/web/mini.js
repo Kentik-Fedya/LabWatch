@@ -6,7 +6,7 @@
  const face=rayFace;
  root.innerHTML='<button id="orb" aria-label="Мини-чат с Лучом" aria-controls="mini" aria-expanded="false">'+face+'</button>'+
  '<section hidden id="mini" aria-label="Быстрый чат"><header><span class="tiny-face">'+face+'</span><b>Луч</b><button id="expand-mini">Открыть чат</button><button aria-label="Закрыть" id="hide-mini">'+ico('close')+'</button></header>'+
- '<select aria-label="Выбор ПК" id="mini-device"></select><div id="mini-log" role="log" aria-live="polite"></div>'+
+ '<div class="pc-choice">'+ico('devices')+'<select aria-label="Выбор ПК" id="mini-device"></select></div><div id="mini-log" role="log" aria-live="polite"></div>'+
  '<form id="mini-form">'+attachLesson()+'<textarea rows="1" id="mini-text" required maxlength="3500" autocomplete="off" placeholder="Напишите Лучу…" aria-label="Вопрос"></textarea><button aria-label="Отправить" class="primary">'+ico('send')+'</button></form><small>Не вводите персональные данные.</small></section>';
  const box=$('#mini'),orb=$('#orb'),target=$('#mini-device'),log=$('#mini-log'),input=$('#mini-text');
  function toggle(open){

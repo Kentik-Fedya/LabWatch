@@ -6,6 +6,7 @@ from typing import Annotated,Literal
 from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field
 from .errors import Fault
+from . import catalog
 
 PACKAGES={
     "vscode":("Visual Studio Code",("vs code","vscode","visual studio code","вс код","вскод")),
@@ -39,7 +40,7 @@ PRODUCT = re.compile(r"[A-Za-z0-9А-Яа-яЁё][A-Za-z0-9А-Яа-яЁё .+#_-]{
 PACKAGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+-]*(?:[.][A-Za-z0-9][A-Za-z0-9_+-]*)+")
 def supported(code,d):
     if code.startswith("zip:"):
-        return code in EDITIONS and d["agent_version"]=="0.9.2"
+        return code in EDITIONS and d["agent_version"] in ("0.9.2","0.9.3")
     if code=="manual":return True
     if code in CODES:return not code.startswith("upgrade-") or supports_upgrade(d)
     field,_,value=code.removeprefix("upgrade-").partition(":")
@@ -115,11 +116,14 @@ def preview(store,owner,q,selected):
         raise Fault(422,"Укажите только название программы и цель. Например, «Установи VS Code на PC-01».")
     key=next((k for k,(_,aliases) in PACKAGES.items() if raw.casefold() in aliases),"manual")
     label=PACKAGES[key][0] if key in PACKAGES else raw
+    package,choices=catalog.find(raw)
     if key=="manual":
-        key=("id:" if PACKAGE_ID.fullmatch(raw) else "name:")+raw
+        if not package and choices and raw.casefold() not in BY_TITLE:
+            raise Fault(422,"Уточните ID программы. Найдены варианты — "+", ".join(choices))
+        key="id:"+package if package else ("id:" if PACKAGE_ID.fullmatch(raw) else "name:")+raw
     upgrade=match.group(1).casefold().startswith(("обнов","up"))
     if upgrade:
-        label="Обновление · "+label
+        label="Обновление "+label
         key="upgrade-"+key
     target=chunks[1].strip().casefold() if len(chunks)>1 else (selected or "").casefold()
     target=re.sub(r"^(?:пк|компьютер|ноутбук)\s+(?=[\w-]+$)","",target)
@@ -138,6 +142,8 @@ def preview(store,owner,q,selected):
             label=edition["title"]+" "+edition["version"]
         elif key not in CODES and not any(supported(key,d) for d in devices):
             key="manual"  # retain the explicit manual fallback for legacy clients
+        elif not package and not candidate and key not in CODES:
+            raise Fault(404,"Программа не найдена в каталоге WinGet. Проверьте название или ID.")
         allowed=[];excluded=[]
         for d in devices:
             (allowed if eligible(c,d,store) and supported(key,d) else excluded).append(d["id"])
@@ -150,7 +156,7 @@ def preview(store,owner,q,selected):
         return {"id":pid,"app":label,"targets":allowed,"excluded":excluded,"manual":key=="manual","expires":now+300,
                 "automatic":bool(edition),"publisher_host":urlparse(edition["url"]).hostname if edition else None,
                 "needs_update":bool(candidate and not edition),
-                "location":location(key)}
+                "location":location(key),"package":None if edition else package}
 
 def location(code):
     if code not in EDITIONS:return None
@@ -171,7 +177,7 @@ def confirm(store,owner,pid):
             mode="manual" if p["code"]=="manual" else "waiting"
             c.execute("INSERT INTO software_jobs VALUES (?,?,?,?,?,?)",(uuid.uuid4().hex,pid,name,d["token_hash"],mode,now))
         c.execute("UPDATE workplans SET confirmed=1 WHERE id=?",(pid,))
-        store._log(c,"curator:"+owner,"software_plan",None,p["label"]+" · "+str(len(names))+" ПК")
+        store._log(c,"curator:"+owner,"software_plan",None,p["label"]+" "+str(len(names))+" ПК")
         return {"count":len(names)}
 
 def records(store):
@@ -202,10 +208,10 @@ def routes(app,store,staff,agent_token):
     def progress(id:ID,user:Annotated[dict,Depends(staff)]):
         with store.tx() as c:
             expire(c,store.clock())
-            rows=c.execute("""SELECT j.state,COUNT(*) AS n FROM software_jobs j JOIN workplans p
-                ON j.plan=p.id WHERE p.id=? AND p.owner=? AND p.confirmed=1 AND p.code LIKE 'zip:%'
-                GROUP BY j.state""",(id,user["id"])).fetchall()
-            return {"counts":{r["state"]:r["n"] for r in rows}}
+            rows=c.execute("""SELECT j.id,j.device,j.state FROM software_jobs j JOIN workplans p
+                ON j.plan=p.id WHERE p.id=? AND p.owner=? AND p.confirmed=1 ORDER BY j.device""",(id,user["id"])).fetchall()
+            from collections import Counter
+            return {"counts":Counter(r["state"] for r in rows),"jobs":[dict(r) for r in rows]}
 
     @app.post("/api/software/{id}/confirm")
     def approve(id:ID,user:Annotated[dict,Depends(staff)]):

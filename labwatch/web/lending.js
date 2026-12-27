@@ -79,8 +79,8 @@ function student(){
 }
 function pupilReports(){
  if(!snap.reports?.length)return '';
- return panel('Обращения учеников · '+snap.reports.length,'<div class="panel-body">'+snap.reports.map(r=>
-  '<article class="pupil-note"><strong>'+e(r.device_id)+' · '+e(r.borrower)+'</strong> <span class="muted small">'+dt(r.created)+'</span><p>'+e(r.text)+'</p><div class="actions">'+
+ return panel('Обращения учеников '+snap.reports.length,'<div class="panel-body">'+snap.reports.map(r=>
+  '<article class="pupil-note"><strong>'+e(r.device_id)+' '+e(r.borrower)+'</strong> <span class="muted small">'+dt(r.created)+'</span><p>'+e(r.text)+'</p><div class="actions">'+
   btn('ask-device','Проверить ПК с ИИ',r.device_id)+btn('resolved','Закрыть обращение',r.id)+'</div></article>').join('')+'</div>')
 }
 document.addEventListener('submit',ev=>{

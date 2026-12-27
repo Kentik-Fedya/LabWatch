@@ -170,6 +170,7 @@ def routes(app,store,staff,account,actor,settings,surface):
             raise Fault(409,"Эта модель не подключена. Обновите список в настройках.")
         answers=[t["text"] for t in previous]
         command=re.fullmatch(r"(?i)(проверь|проверить|покажи ошибки|статус|/check|/status)(?:\s+([a-z0-9][a-z0-9_-]{0,31}))?\s*[.!?]?",q)
+        lookup=re.fullmatch(r"(?i)(?:луч,?\s+)?(?:найди|поищи|найти|поиск)\s+(?:(?:программу|приложение|пакет)\s+)?(.{1,60})",q)
         plan=software.preview(store,owner,q,b.device_id)
         group=re.fullmatch(r"(?i)(?:проверь|проверить|/check)\s+(?:все(?:\s+(?:пк|ноутбуки|компьютеры|устройства))?|кабинет\s+([\w .-]{1,80}?))\s*[.!?]?",q)
         fix=re.fullmatch(r"(?i)(?:почини|исправь|восстанови)(?: кеш| кэш| ошибки)?(?: на)?(?: ([a-z0-9][a-z0-9_-]{0,31}))?[.!?]?",q)
@@ -185,7 +186,7 @@ def routes(app,store,staff,account,actor,settings,surface):
             batch=store.check_group(actor(user),group.group(1))
             report=[f"Проверка запрошена для {len(batch['targets'])} ПК." if batch["targets"] else "Сейчас нет доступных ПК для новой проверки."]
             if batch["skipped"]:
-                report.append("Пропущены · "+", ".join(batch["skipped"])+". Нет свежей связи, агент на паузе или недавно уже запрашивали проверку.")
+                report.append("Пропущены "+", ".join(batch["skipped"])+". Нет свежей связи, агент на паузе или недавно уже запрашивали проверку.")
             reply={"text":"\n".join(report),"source":"Групповая проверка","ai":False,"batch":batch}
         elif command:
             target=(command.group(2) or b.device_id or "").upper()
@@ -198,11 +199,19 @@ def routes(app,store,staff,account,actor,settings,surface):
             else:
                 reply=assistant_reply(settings.advisor,store.snapshot(),target,q,False,[],recent_commands=store.commands(target,limit=3))
                 reply["device"]=target
+        elif lookup:
+            query=lookup.group(1).strip(' «»"?!')
+            exact,ids=software.catalog.find(query)
+            edition=software.EDITIONS.get(software.BY_TITLE.get(query.casefold()))
+            lines=[]
+            if edition:lines.append("LabWatch — "+edition["title"]+" "+edition["version"]+". Достаточно подтверждения в чате.")
+            if ids:lines.append("WinGet — "+", ".join(ids)+". Нужен администратор на ПК.")
+            reply={"text":"\n".join(lines) if lines else "В каталогах нет совпадений. Проверьте название или ID.","source":"Поиск программ","ai":False}
         elif plan:
             reply={"text":("Проверю архив и разверну программу в папке LabWatch Apps. Подтверждение на ПК не потребуется." if plan["automatic"] else
-                           "Для установки одним нажатием обновите агент до 0.9.2. Сейчас потребуется администратор на ПК." if plan["needs_update"] else
+                           "Для установки одним нажатием нужен агент версии 0.9.2 или 0.9.3. Сейчас потребуется администратор на ПК." if plan["needs_update"] else
                            "Для этой программы нужен агент 0.9.0. На старых ПК доступна только ручная установка." if plan["manual"] else
-                           "После одобрения администратор Windows подтвердит установку в LabWatch на ПК. Источник — WinGet."),
+                           "Для установки через WinGet понадобится подтверждение администратора на самом ПК."),
                    "source":"План установки","ai":False,"plan":plan}
         elif re.fullmatch(r"(?i)(?:сколько (?:устройств|пк|ноутбуков)|какие (?:пк|ноутбуки) готовы(?: к выдаче)?|сводка|готовность)[?.!]?",q):
             reply=assistant_reply(settings.advisor,store.snapshot(),b.device_id,q,False,[])
@@ -256,10 +265,15 @@ def routes(app,store,staff,account,actor,settings,surface):
         return accounts.login(store,b.username,b.password.get_secret_value(),source(request,surface))
 
     @app.post("/api/logout")
-    def logout(request:Request,user:Annotated[dict,Depends(account)]):
+    def logout(request:Request,response:Response,user:Annotated[dict,Depends(account)]):
         from .store import digest
         with store.tx() as c:
-            c.execute("DELETE FROM sessions WHERE hash=?",(digest(request.headers["authorization"][7:]),))
+            if hasattr(request.state,"web_auth"):
+                from .web_session import secure
+                h,name,_=request.state.web_auth
+                c.execute("DELETE FROM web_sessions WHERE hash=?",(h,))
+                response.delete_cookie(name,secure=secure(request,surface),httponly=True,samesite="strict")
+            else:c.execute("DELETE FROM sessions WHERE hash=?",(digest(request.headers["authorization"][7:]),))
         return {"ok":True}
 
     @app.post("/api/profile")
