@@ -63,11 +63,27 @@ def eligible(c,d,store):
     return bool(d and d["kind"]=="real" and d["token_hash"] and not d["paused"]
                 and not store._command_active(c,d["id"]) and not store._loan(c,d["id"]) and not store._job(c,d["id"]) and not installing(c,d["id"]))
 
+def select_targets(c,target):
+    devices=c.execute("SELECT * FROM devices WHERE retired_at IS NULL AND kind='real' ORDER BY id").fetchall()
+    group=re.fullmatch(r"(?:все|всё|всех|all)(?:\s+(?:пк|ноутбуки|ноутбуках|компьютеры|устройства|компьютерах|машины|pcs))?",target)
+    if not group:
+        ids=[i.strip().upper() for i in target.split(",")]
+        room=re.sub(r"^кабинет(?:е|а)?\s+","",target)
+        if set(ids).issubset({d["id"] for d in devices}):
+            devices=[d for d in devices if d["id"] in ids]
+        elif re.match(r"^кабинет(?:е|а)?\s+",target):
+            devices=[d for d in devices if d["room"].casefold() in (room,"кабинет "+room)]
+        else:raise Fault(404,"Не найден точный ID. Укажите ID из «Устройств», кабинет или «все ПК».")
+    if not devices:raise Fault(409,"В выбранной группе нет зарегистрированных ПК.")
+    return devices
+
 def preview(store,owner,q,selected):
     match=re.fullmatch(r"(?i)(?:пожалуйста,?\s+)?(установи(?:ть|те)?|поставь(?:те)?|скачай(?:те)?|install|обнови(?:ть|те)?|upgrade|update)\s+(.+?)\s*[.!?]?",q.strip())
     if not match:return None
     chunks=re.split(r"(?i)\s+(?:на|в|всем|on)\s+",match.group(2),maxsplit=1)
     raw=chunks[0].strip(' «»"')
+    if re.search(r"(?i)(?:^|\s)(?:драйвер\w*|агент\w*|labwatch|сам себя|себя|drivers?)(?:\s|$)",raw):
+        raise Fault(409,"Для драйверов и обновления службы нужен настроенный канал управления Windows. Задание не отправлено.")
     if not PRODUCT.fullmatch(raw) or " --" in raw:
         raise Fault(422,"Укажите только название программы и цель. Например, «Установи VS Code на PC-01».")
     key=next((k for k,(_,aliases) in PACKAGES.items() if raw.casefold() in aliases),"manual")
@@ -85,17 +101,7 @@ def preview(store,owner,q,selected):
         raise Fault(422,"Выберите конкретный ПК или укажите цель в сообщении, например «на все ПК».")
     with store.tx() as c:
         now=store.clock(); expire(c,now)
-        devices=c.execute("SELECT * FROM devices WHERE retired_at IS NULL AND kind='real' ORDER BY id").fetchall()
-        group=re.fullmatch(r"(?:все|всё|всех|all)(?:\s+(?:пк|ноутбуки|ноутбуках|компьютеры|устройства|компьютерах|машины|pcs))?",target)
-        if not group:
-            ids=[i.strip().upper() for i in target.split(",")]
-            room=re.sub(r"^кабинет(?:е|а)?\s+","",target)
-            if set(ids).issubset({d["id"] for d in devices}):
-                devices=[d for d in devices if d["id"] in ids]
-            elif re.match(r"^кабинет(?:е|а)?\s+",target):
-                devices=[d for d in devices if d["room"].casefold() in (room,"кабинет "+room)]
-            else:raise Fault(404,"Не найден точный ID. Укажите ID из «Устройств», кабинет или «все ПК».")
-        if not devices:raise Fault(409,"В выбранной группе нет зарегистрированных ПК.")
+        devices=select_targets(c,target)
         if key not in CODES and not any(supported(key,d) for d in devices):
             key="manual"  # retain the explicit manual fallback for legacy clients
         allowed=[];excluded=[]
@@ -147,7 +153,8 @@ class Decision(Body):
 def routes(app,store,staff,agent_token):
     @app.get("/api/software")
     def listing(user:Annotated[dict,Depends(staff)]):
-        return {"jobs":records(store),"catalog":[v[0] for v in PACKAGES.values()]}
+        from . import materials
+        return {"materials":materials.records(store,user),"jobs":records(store),"catalog":[v[0] for v in PACKAGES.values()]}
 
     @app.post("/api/software/{id}/confirm")
     def approve(id:ID,user:Annotated[dict,Depends(staff)]):

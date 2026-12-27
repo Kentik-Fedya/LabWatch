@@ -69,7 +69,7 @@ class Upgrade(unittest.TestCase):
             c.execute("INSERT INTO preferences VALUES ('old','green')")
             c.execute("INSERT INTO sessions VALUES (?,?,?,?)",(digest("oldsession"),"old",digest(token),self.now+100))
         self.restart()
-        path=self.folder/"pilot.before-0.9.0.sqlite3"
+        path=self.folder/"pilot.before-0.9.1.sqlite3"
         self.assertEqual(path.stat().st_mode & 0o077,0)
         with closing(sqlite3.connect(path)) as c:
             self.assertEqual(c.execute("SELECT owner FROM directors").fetchone()[0],"old")

@@ -7,7 +7,7 @@
  root.innerHTML='<button id="orb" aria-label="Мини-чат с Лучом" aria-controls="mini" aria-expanded="false">'+face+'</button>'+
  '<section hidden id="mini" aria-label="Быстрый чат"><header><span class="tiny-face">'+face+'</span><b>Луч</b><button id="expand-mini">Открыть чат</button><button aria-label="Закрыть" id="hide-mini">'+ico('close')+'</button></header>'+
  '<select aria-label="Выбор ПК" id="mini-device"></select><div id="mini-log" role="log" aria-live="polite"></div>'+
- '<form id="mini-form"><textarea rows="1" id="mini-text" required maxlength="3500" autocomplete="off" placeholder="Напишите Лучу…" aria-label="Вопрос"></textarea><button aria-label="Отправить" class="primary">'+ico('send')+'</button></form><small>Не вводите персональные данные.</small></section>';
+ '<form id="mini-form">'+attachLesson()+'<textarea rows="1" id="mini-text" required maxlength="3500" autocomplete="off" placeholder="Напишите Лучу…" aria-label="Вопрос"></textarea><button aria-label="Отправить" class="primary">'+ico('send')+'</button></form><small>Не вводите персональные данные.</small></section>';
  const box=$('#mini'),orb=$('#orb'),target=$('#mini-device'),log=$('#mini-log'),input=$('#mini-text');
  function toggle(open){
   box.hidden=!open;orb.setAttribute('aria-expanded',String(open));
@@ -28,7 +28,7 @@
   if(target.dataset.items!==items){target.innerHTML=items;target.dataset.items=items}
   box.classList.toggle('thinking',desk.aiWait);
   target.value=desk.device;target.disabled=desk.aiWait;
-  $('#mini-form button').disabled=desk.aiWait;
+  $('#mini-form button.primary').disabled=desk.aiWait;
   if(desk.device&&!snap.devices.some(d=>d.id===desk.device)){target.add(new Option('ПК недоступен',desk.device,true,true));delete target.dataset.items}
   const html=desk.history.slice(-8).map(m=>'<p class="mine">'+e(m.q)+'</p><p><b>'+e(m.ai?'Луч':m.source)+'</b><br>'+answerText(m.text)+(m.check?'<br>'+e(checkStatus(m.check)):'')+(m.batch?'<br>'+e(batchStatus(m.batch)):'')+(m.reason?'<br>'+e(m.reason):'')+'</p>'+planCard(m)).join('')+
    (desk.aiWait?'<p class="mine">'+e(desk.pending)+'</p><p>'+typingDots()+' Готовлю ответ</p>':'');

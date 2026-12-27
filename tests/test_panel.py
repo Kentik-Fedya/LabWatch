@@ -40,7 +40,7 @@ class Panel(unittest.TestCase):
    for h in [{},self.pupil]:
     self.assertIn(self.post("installer",{"code":code},h).status_code,(401,403))
    r=self.post("installer",{"code":code})
-   self.assertIn("LabWatch-0.9.0.exe",r.headers["content-disposition"])
+   self.assertIn("LabWatch-0.9.1.exe",r.headers["content-disposition"])
    self.assertEqual(r.content,b"MZsigned-test-body"+TRAILER+code.encode())
    self.assertNotIn(self.env["LABWATCH_ADMIN_KEY"].encode(),r.content)
    self.assertIn("no-store",r.headers["cache-control"])
@@ -288,7 +288,7 @@ class Panel(unittest.TestCase):
   self.assertEqual(post_status("finished").status_code,200)
   self.assertFalse(self.post("agent/QA-01/apps",{},self.agent).json()["items"])
  def test_exact_package_preview_and_cancellation(self):
-  self.enroll();self.sample(agent_version="0.9.0")
+  self.enroll();self.sample(agent_version="0.9.1")
   def order(name):
    return self.post("assistant",{"text":"Скачай "+name+" на QA-01","external":True},self.cur)
   with patch("labwatch.ai.http.client.HTTPSConnection") as network:
@@ -310,7 +310,7 @@ class Panel(unittest.TestCase):
    self.assertFalse(self.post("agent/QA-01/apps",{},self.agent).json()["items"])
    network.assert_not_called()
  def test_no_external_call_during_diagnostics(self):
-  self.enroll();self.sample(agent_version="0.9.0")
+  self.enroll();self.sample(agent_version="0.9.1")
   with patch.object(self.app.state.models.advisor,"chat") as chat:
    for text in ["Какие ноутбуки готовы к выдаче?","Проверь все ПК","Статус QA-01"]:
     r=self.post("assistant",dict(text=text,external=True))

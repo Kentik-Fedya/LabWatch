@@ -14,6 +14,7 @@ type exchange func(context.Context,string,any,any)error
 // Only predefined protocol fields can request a fresh sample or pause it.
 func(c Config)loop(ctx context.Context,dir string,notices <-chan change,ticks <-chan time.Time,
  post exchange,measure func(string,bool)(map[string]any,error),summary func()map[string]*int)error{
+ delivery:=make(chan struct{},1)
  paused:=true
  var lastLog,lastMarker time.Time
  var pending map[string]any
@@ -48,6 +49,18 @@ func(c Config)loop(ctx context.Context,dir string,notices <-chan change,ticks <-
    if policy.Paused{
     immediate=!paused
     paused=true; check=""; continue
+   }
+   if actionID.MatchString(policy.Lesson){
+    select{
+    case delivery<-struct{}{}:
+     go func(id string){
+      defer func(){<-delivery}()
+      job,stop:=context.WithTimeout(ctx,5*time.Minute);defer stop()
+      root:=filepath.Join(filepath.Dir(filepath.Dir(dir)),lessonRoot)
+      _=deliverLesson(job,root,id,post)
+     }(policy.Lesson)
+    default:
+    }
    }
    wasPaused:=paused
    paused=false

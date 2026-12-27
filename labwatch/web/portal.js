@@ -38,8 +38,8 @@ async function loadPane(section){
    desk.members=result.members;
    if($('#members'))$('#members').innerHTML=accountRows()
   }else{
-   if(JSON.stringify(desk.jobs)!==JSON.stringify(result.jobs)||!desk.catalog.length){
-    desk.jobs=result.jobs;desk.catalog=result.catalog;
+   if(JSON.stringify(desk.jobs)!==JSON.stringify(result.jobs)||JSON.stringify(desk.materials)!==JSON.stringify(result.materials)||!desk.catalog.length){
+    desk.jobs=result.jobs;desk.catalog=result.catalog;desk.materials=result.materials;
     $('#view').innerHTML=software()
    }
   }
@@ -112,7 +112,7 @@ function software(){
  const status={waiting:'Ждёт на ПК',manual:'Вручную',running:'Устанавливается',finished:'WinGet завершён',verified:'Проверено',cancelled:'Отменено',expired:'Срок истёк',unconfirmed:'Нет результата',declined:'Отклонено',failed:'Ошибка установки'};
  const rows=(desk.jobs||[]).map(j=>'<div class="account-row"><div><strong>'+e(j.label)+'</strong> · '+e(j.device)+'<p class="small muted">'+dt(j.changed)+' · '+e(actorLabel(j.owner))+'</p></div><div><span class="job-state">'+e(status[j.state])+'</span>'+
  (['waiting','manual','failed','finished','unconfirmed'].includes(j.state)?btn('verify-app','Проверено',j.id,'flat btn-sm'):'')+(['manual','waiting','failed'].includes(j.state)?btn('cancel-app','Отменить',j.id,'link-button btn-sm'):'')+'</div></div>').join('');
- return panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите Лучу «Установи Mozilla.Firefox на PC-01». Укажите точное название или ID пакета WinGet.</p>'+
+ return (desk.materials?.length?panel('Материалы за сутки','<div class="panel-body">'+lessonStatus(desk.materials)+'</div>'):'')+panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите Лучу «Установи Mozilla.Firefox на PC-01». Укажите точное название или ID пакета WinGet.</p>'+
  '<p>Одобрите действие в чате, затем откройте установленный LabWatch.exe на ПК от имени администратора. Срок действия — 24 часа.</p>'+
  '<p class="muted">Для программ за пределами базового списка нужен агент 0.9.0.</p></div>',btn('start-app','Выбрать программу','','primary'))+
  panel('Заявки','<div class="panel-body">'+(rows||'<p class="muted">'+(desk.jobs?'Пока нет заявок.':'Загружаю…')+'</p>')+'</div>',btn('refresh-apps','Обновить','','flat btn-sm'))
@@ -136,7 +136,7 @@ function assistant(){
  return '<section class="conversation '+(empty?'is-empty':'')+'">'+context+
  '<div id="answers" role="log" aria-live="polite"><div class="chat-column">'+(empty?intro:thread)+
  (desk.aiWait?'<div class="user-said">'+e(desk.pending)+'</div><div class="waiting">'+rayFace+typingDots()+' Готовлю ответ</div>':'')+'</div></div>'+
- '<div class="composer-area"><form id="assistant-form" class="composer"><textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="3500" rows="1" placeholder="Напишите Лучу…" required>'+e(desk.question)+'</textarea>'+
+ '<div class="composer-area"><form id="assistant-form" class="composer">'+attachLesson()+'<textarea aria-label="Сообщение" id="ask-text" name="question" maxlength="3500" rows="1" placeholder="Напишите Лучу…" required>'+e(desk.question)+'</textarea>'+
  '<button type="submit" class="primary send" aria-label="Отправить" '+(desk.aiWait?'disabled':'')+'>'+ico('send')+'</button></form>'+
  (empty?prompts:'')+'<p class="small muted" id="privacy-tip">'+e(privacyText())+'</p></div></section>'
 }
@@ -245,6 +245,8 @@ function growText(el){
 }
 async function sendChat(q,checkedAt=null){
  if(!q||desk.aiWait)return;
+ const lesson=lessonCommand(q);
+ if(lesson){desk.question='';if($('#ask-text'))$('#ask-text').value='';lessonForm(lesson);return}
  const current=desk,seq=++current.turn;
  const req={device_id:desk.device||null,text:q,external:!!snap.ai_model&&desk.mode!=='local',
   advisers:desk.mode==='local'?'main':desk.mode,thread_id:desk.thread,remember:!!snap.ai_editable};
@@ -274,6 +276,17 @@ async function dialogList(){
  (dialogs.map(t=>'<div class="account-row"><div>'+btn('open-chat',e(t.title),t.id,'link-button')+'<p class="muted small">'+dt(t.updated)+' · '+e(t.device||'Все ПК')+'</p></div>'+btn('delete-chat',ico('trash')+' Удалить',t.id,'flat btn-sm')+'</div>').join('')||'<p class="empty">Сохранённых диалогов нет.</p>')+modalMsg)
 }
 function handlePortal(a,id,t){
+ if(a==='lesson'){lessonForm();return true}
+ if(a==='send-lesson'||a==='cancel-lesson'){
+  actionWork(async()=>{
+   const send=a==='send-lesson';
+   await json('/api/materials/'+id+(send?'/confirm':'/cancel'),{});
+   if(!t.isConnected||!$('#dialog').open)return;
+   if(!send){hideDialog();notify('Отправка отменена');return}
+   showDialog(dlgTop('Доставка материалов')+'<div id="lesson-status" data-id="'+e(id)+'">Жду ответ…</div><p class="note">Папка на ПК · %ProgramFiles%\\LabWatch Materials<br>Результаты доступны в «Установках» в течение суток.</p>');
+   await lessonProgress()
+  });return true
+ }
  if(a==='edit-role'){
   const m=desk.members.find(x=>x.id===id);
   showDialog(dlgTop('Роль · '+id)+'<form id="role-form" class="stack" data-id="'+e(id)+'"><label>Права доступа<select name="role">'+Object.entries(roleLabel).map(([v,label])=>'<option value="'+v+'" '+(m.role===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p class="muted small" id="role-info"></p><button class="primary">Сохранить роль</button></form>'+modalMsg);
@@ -325,4 +338,76 @@ function handlePortal(a,id,t){
   await loadPane('software');notify('Заявка обновлена')
  });
  return true
+}
+
+function attachLesson(){
+ return '<button type="button" data-action="lesson" class="attach-lesson" aria-label="Раздать материалы" title="Раздать материалы">'+
+ '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m20 11-8.5 8.5a6 6 0 1 1-8.4-8.4l9-9a4 4 0 0 1 5.6 5.6l-9 9a2 2 0 0 1-2.8-2.8L14 6"/></svg></button>'
+}
+function lessonStatus(rows){
+ const states={saved:'Сохранено',waiting:'Ожидают',failed:'Ошибка',conflict:'Файл уже существует',detached:'Отключены'};
+ const groups=new Map();
+ for(const r of rows){
+  if(!groups.has(r.id))groups.set(r.id,{folder:r.folder,items:[]});
+  groups.get(r.id).items.push(r)
+ }
+ return Array.from(groups.values(),({folder,items})=>'<div class="lesson-report"><strong>'+e(folder)+' · '+items.filter(x=>x.state==='saved').length+' из '+items.length+' ПК</strong>'+
+ Object.entries(states).map(([state,title])=>{
+  const pcs=items.filter(x=>x.state===state).map(x=>x.device);
+  return pcs.length?'<p class="muted small">'+title+' · '+e(pcs.join(', '))+'</p>':''
+ }).join('')+'</div>').join('')
+}
+async function lessonProgress(){
+ const box=$('#lesson-status');if(!box?.dataset?.id||box.dataset.busy)return;
+ box.dataset.busy='true';
+ try{
+  const {items}=await json('/api/materials');
+  if(box.isConnected)box.innerHTML=lessonStatus(items.filter(r=>r.id===box.dataset.id))||'Срок доставки истёк.'
+ }catch(err){if(box.isConnected)box.textContent=err.message}
+ finally{delete box.dataset.busy}
+}
+function lessonCommand(text){
+ const m=text.trim().match(/^(?:создай папку|создать папку|раздай (?:файлы|материалы|документы)|отправь (?:файлы|материалы|документы)|загрузи (?:файлы|материалы|документы))(?:\s+(.+?))?[.!?]?$/iu);
+ if(!m)return null;
+ const rest=' '+(m[1]||'');
+ const where=rest.match(/\s+(?:на|в)\s+(.+)$/iu);
+ const folder=rest.slice(0,where?where.index:undefined).trim().replace(/^[«"]|[»"]$/gu,'');
+ return {folder:folder||'Материалы',target:where?.[1]||desk.device||''}
+}
+function lessonForm({folder='Материалы',target=desk.device}={}){
+ if(!isAdmin())return;
+ const options=[['все ПК','Все ПК'],...rooms().map(r=>['кабинет '+r,r]),...snap.devices.filter(d=>d.kind==='real').map(d=>[d.id,d.id])];
+ if(/^все(?:х|х ПК| ПК| ноутбуки|х ноутбуках)?$/iu.test(target))target='все ПК';
+ const opts=options.map(([v,title])=>'<option value="'+e(v)+'" '+(v.toLowerCase()===target.toLowerCase()?'selected':'')+'>'+e(title)+'</option>').join('');
+ showDialog(dlgTop('Раздать материалы')+'<form id="lesson-form" class="stack">'+
+ '<label>Кому<select name="target" required><option value="">Выберите ПК или кабинет</option>'+opts+'</select></label>'+
+ '<label>Папка<input maxlength="60" name="folder" required value="'+e(folder)+'"></label>'+
+ '<label>Файлы<input type="file" multiple name="materials" accept=".pdf,.txt,.jpg,.jpeg,.png"></label>'+
+ '<small class="muted">До 10 файлов, всего 5 МБ. PDF, TXT, PNG, JPG. Можно создать пустую папку. Материалы увидят все пользователи выбранных ПК.</small>'+
+ '<button class="primary">Проверить отправку</button></form>'+modalMsg);
+ const form=$('#lesson-form');
+ form.onsubmit=async ev=>{
+  ev.preventDefault();
+  const button=form.querySelector('button');if(button.disabled)return;
+  const files=Array.from(form.elements.materials.files);
+  if(files.length>10||files.reduce((sum,x)=>sum+x.size,0)>5242880){modalInfo('До 10 файлов общим размером до 5 МБ.',true);return}
+  button.disabled=true;modalInfo('Проверяю материалы и список ПК…');
+  try{
+   const encoded=await Promise.all(files.map(file=>new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve({name:file.name,data:String(reader.result).split(',')[1]});
+    reader.onerror=()=>reject(Error('Не удалось прочитать файл.'));
+    reader.readAsDataURL(file)
+   })));
+   if(!form.isConnected||!$('#dialog').open)return;
+   const data=await json('/api/materials',{target:form.elements.target.value,folder:form.elements.folder.value.trim(),files:encoded});
+   if(!form.isConnected||!$('#dialog').open)return;
+   showDialog(dlgTop('Подтвердите отправку')+'<div class="stack lesson-report"><strong>'+e(data.folder)+'</strong><p>'+
+    (data.files.length?data.files.map(x=>e(x.name)+' · '+Math.ceil(x.size/1024)+' КБ').join('<br>'):'Пустая папка')+'</p>'+
+    '<p>Получатели · '+e(data.targets.join(', '))+'</p>'+
+    (data.excluded.length?'<p class="muted">Пропущены · '+e(data.excluded.join(', '))+' (версия агента, пауза или нет привязки)</p>':'')+
+    '<p class="muted small">Срок доставки — 24 часа. Существующие файлы останутся на месте.</p><div class="actions">'+
+    btn('send-lesson','Разрешить · '+data.targets.length+' ПК',data.id,'primary')+btn('cancel-lesson','Отмена',data.id,'flat')+'</div></div>'+modalMsg)
+  }catch(err){if(form.isConnected){modalInfo(err.message,true);button.disabled=false}}
+ }
 }

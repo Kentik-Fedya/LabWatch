@@ -15,7 +15,7 @@ import (
 )
 
 const server = "https://labwatch-production.up.railway.app"
-const version = "0.9.0"
+const version = "0.9.1"
 const trailer = "\nLABWATCH-PAIR-V1:"
 const validCache = "LabWatch healthy cache v1\n"
 
@@ -37,6 +37,7 @@ type Config struct {
 type Job struct { ID string; Action string }
 type Command struct { ID string `json:"id"`; Text string `json:"text"` }
 type Reply struct {
+ Lesson string `json:"lesson,omitempty"`
  Paused bool
  Job *Job
  Diagnostic string `json:"diagnostic_id"`

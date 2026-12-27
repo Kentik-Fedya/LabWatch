@@ -278,3 +278,8 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 :root[data-theme=dark] :is(.work-plan,.opinion,.context-bar){background:var(--tint);color:var(--text)}
 :root[data-theme=dark] .error-box{background:#381b23;color:#ffb8bf;border-color:#7f3949}
 :root[data-theme=dark] .qr{background:white}
+#mini-form .attach-lesson,#assistant-form .attach-lesson{display:grid;place-items:center;width:36px;min-height:40px;flex:0 0 36px;padding:0;border-radius:50%;color:var(--muted)}
+.attach-lesson:hover{background:var(--tint);color:var(--accent)}
+.lesson-report{overflow-wrap:anywhere;line-height:1.55}
+.lesson-report+.lesson-report{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+#lesson-form input[type=file]{max-width:100%;min-width:0}

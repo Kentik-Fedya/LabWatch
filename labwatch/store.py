@@ -1,4 +1,4 @@
-from . import software
+from . import software, materials
 from .errors import Fault
 import json, sqlite3, threading, secrets, hashlib, hmac, time, uuid
 from contextlib import contextmanager
@@ -105,6 +105,7 @@ class Store:
    from . import portal
    portal.init(self.db)
    software.init(self.db)
+   materials.init(self.db)
    # Additive migration; transaction serializes concurrent gateway/panel startup.
    with self.tx() as c:
     columns={r["name"] for r in c.execute("PRAGMA table_info(devices)")}
@@ -198,6 +199,8 @@ class Store:
      c.execute("UPDATE devices SET control_at=? WHERE id=? AND paused=1 AND token_hash=?",(now,id,digest(token)))
     return {"paused":True}
    result={"paused":False}
+   lesson=materials.pending(c,d,now)
+   if lesson:result["lesson"]=lesson
    if d["diagnostic_id"] and now-d["diagnostic_at"]<60:
     result["diagnostic_id"]=d["diagnostic_id"]
    cmd=c.execute("SELECT * FROM commands WHERE device_id=? AND status='queued' ORDER BY created,id LIMIT 1",(id,)).fetchone()
@@ -703,6 +706,7 @@ class Store:
   with self.tx() as c:
    c.execute("DELETE FROM enrollment WHERE expires<=?",(now,))
    software.expire(c,now)
+   materials.clean(c,now)
    c.execute("DELETE FROM conversations WHERE updated<=?",(now-7*86400,))
    # Existing installations retain the original seven-day retention for old posts.
    if c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='team_messages'").fetchone():

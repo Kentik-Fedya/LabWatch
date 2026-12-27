@@ -85,7 +85,7 @@ def main():
                 }""")
                 print("PASS hidden scrollbars and scrollable mobile menu",flush=True)
                 p.set_viewport_size({"width":1280,"height":800})
-                centered("#mini-form button")
+                centered("#mini-form button.primary")
                 p.locator("#mini-text").fill("Черновик")
                 p.locator("#expand-mini").click()
                 expect(p.locator("#ask-text")).to_have_value("Черновик")
@@ -122,13 +122,13 @@ def main():
                     assert p.url.rstrip("/")==origin
                     expect(p.locator("#shell")).to_be_visible()
                     if native:
-                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.9.0.exe install")
-                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.9.0.exe check")
+                        expect(p.locator("#install-command")).to_have_text(r".\LabWatch-0.9.1.exe install")
+                        expect(p.locator("#check-command")).to_have_text(r".\LabWatch-0.9.1.exe check")
                         expect(p.locator("#pair-status")).to_contain_text("До истечения кода",timeout=6000)
                         with p.expect_download() as downloaded:
                             p.locator("dialog [data-action=installer]").click()
                         attachment=downloaded.value
-                        assert attachment.suggested_filename=="LabWatch-0.9.0.exe"
+                        assert attachment.suggested_filename=="LabWatch-0.9.1.exe"
                         blob=attachment.path().read_bytes()
                         attachment.delete()
                         binary=(ROOT/"LabWatch.exe").read_bytes()
@@ -155,7 +155,7 @@ def main():
                 agent=register("qa-01")
                 print("PASS login rejection + authorized login + lowercase device ID and registration",flush=True)
                 def sample(**kwargs):
-                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.9.0","ram_total":8<<30,"ram_available":3<<30,"disk_total":256<<30,"disk_free":96<<30,"cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
+                    return {"sample_id":uuid.uuid4().hex,"measured_at":time.time(),"agent_version":"0.9.1","ram_total":8<<30,"ram_available":3<<30,"disk_total":256<<30,"disk_free":96<<30,"cpu":20,"ram":40,"disk":30,"battery":80,"charging":False,"cache_ok":True,"remediation_enabled":True}|kwargs
                 request("/api/agent/QA-01/telemetry",agent,sample())
                 import sqlite3
                 expect(p.locator("#nav [data-page=checkout]")).to_have_count(0)
@@ -302,6 +302,22 @@ def main():
                 request("/api/agent/QA-02/telemetry",agent2,sample(diagnostic_id=check,system_events={"disk":2,"restarts":0,"crashes":None}))
                 expect(p.locator("[data-batch]")).to_contain_text("Есть события Windows · QA-02",timeout=7000)
                 print("PASS grouped read-only check, live replies and partial Windows event counters",flush=True)
+                idle()
+                p.locator("#ask-text").fill("Создай папку Алгебра на QA-02")
+                p.locator("#ask-text").press("Enter")
+                expect(p.locator("#lesson-form [name=folder]")).to_have_value("Алгебра")
+                expect(p.locator("#lesson-form select")).to_have_value("QA-02")
+                p.locator("#lesson-form input[type=file]").set_input_files({"name":"lesson.txt","mimeType":"text/plain","buffer":b"lesson"})
+                p.locator("#lesson-form button").click()
+                expect(p.locator("dialog")).to_contain_text("lesson.txt")
+                assert not request("/api/materials",admin)["items"]
+                p.locator("dialog [data-action=send-lesson]").click()
+                expect(p.locator("#lesson-status")).to_contain_text("0 из 1")
+                lesson=request("/api/agent/QA-02/control",agent2,{})["lesson"]
+                request("/api/agent/QA-02/materials",agent2,{"lesson":lesson,"result":"saved"})
+                expect(p.locator("#lesson-status")).to_contain_text("1 из 1",timeout=6500)
+                close();idle()
+                print("PASS lesson upload, explicit confirmation and delivery receipt",flush=True)
                 # Exercise the actual browser controls without calling a paid service.
                 def state_with_models(route):
                     response=route.fetch()

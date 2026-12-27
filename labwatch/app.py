@@ -8,11 +8,16 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from .store import Store, Fault, digest
-from . import portal,software,lending,panel,login_guard
+from . import portal,software,lending,panel,login_guard,materials
 from .assistant import ModelSettings
 from .panel import routes,installer_available
 from fastapi.exceptions import RequestValidationError
 from . import __version__
+
+def body_limit(path):
+ if path=="/api/materials":return 7_100_000
+ if path=="/api/assistant":return 131072
+ return 16384
 
 class BoundedBody:
  """Reject oversized/chunked request bodies before buffering them in framework parsing."""
@@ -20,7 +25,7 @@ class BoundedBody:
  async def __call__(self,scope,receive,send):
   if scope["type"]!="http":return await self.app(scope,receive,send)
   # A free-chat request may carry a long question plus four previous questions.
-  limit=131072 if scope.get("path")=="/api/assistant" else self.limit
+  limit=body_limit(scope.get("path"))
   data=bytearray()
   async def read():
    for _ in range(256):
@@ -33,7 +38,7 @@ class BoundedBody:
     if not msg.get("more_body",False):return True
    await JSONResponse({"detail":"Слишком много фрагментов"},status_code=413)(scope,receive,send);return False
   try:
-   if not await asyncio.wait_for(read(),timeout=8):return
+   if not await asyncio.wait_for(read(),timeout=45 if limit>131072 else 8):return
   except asyncio.TimeoutError:
    await JSONResponse({"detail":"Тайм-аут запроса"},status_code=408)(scope,receive,send);return
   delivered=False
@@ -161,14 +166,21 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  async def protection(request,call_next):
   # Separate network roles. The agent gateway serves no staff panel or secrets.
   path=request.url.path
-  if surface=="agent" and not (request.method=="POST" and (path=="/api/enroll" or re.fullmatch(r"/api/agent/[A-Z0-9][A-Z0-9_-]{0,31}/(telemetry|result|power|control|command-result|apps|apps-result)",path))):
+  if surface=="agent" and not (request.method=="POST" and (path=="/api/enroll" or re.fullmatch(r"/api/agent/[A-Z0-9][A-Z0-9_-]{0,31}/(telemetry|result|power|control|command-result|apps|apps-result|materials)",path))):
    return JSONResponse({"detail":"Маршрут недоступен"},status_code=404)
   if surface=="staff" and (path.startswith("/api/agent/") or path=="/api/enroll"):
    return JSONResponse({"detail":"Используйте шлюз агентов"},status_code=404)
+  if path=="/api/materials" and request.method=="POST":
+   # Check access before buffering the larger upload body.
+   try:
+    auth=request.headers.get("authorization")
+    staff(account(request,auth),auth)
+   except (HTTPException,Fault) as err:
+    return JSONResponse({"detail":err.detail},status_code=getattr(err,"status_code",None) or err.status)
   raw=request.headers.get("content-length")
   if raw:
    try:
-    if int(raw)>(131072 if path=="/api/assistant" else 16384):
+    if int(raw)>body_limit(path):
      return JSONResponse({"detail":"Слишком большой запрос"},status_code=413)
    except ValueError:return JSONResponse({"detail":"Неверный размер запроса"},status_code=400)
   response=await call_next(request)
@@ -211,6 +223,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  def agent_token(authorization:Annotated[str|None,Header()]=None):return bearer(authorization)
  routes(app,store,staff,account,actor,settings,surface)
  software.routes(app,store,staff,agent_token)
+ materials.routes(app,store,staff,agent_token)
  lending.routes(app,store,account,staff,actor)
  @app.get("/")
  def index():return FileResponse(WEB/"index.html")
