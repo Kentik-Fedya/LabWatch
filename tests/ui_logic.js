@@ -13,7 +13,7 @@ run("desk.members=[{id:'railway-admin',display:'Федя',role:'curator',title:'
 const ownRow=run("(()=>{const staff=snap.staff;snap.staff=desk.members[0];const html=accountRows();snap.staff=staff;return html})()");
 assert.match(ownRow,/>Федя</);assert.equal(ownRow.match(/Куратор/g).length,1);
 assert.doesNotMatch(ownRow,/railway-admin|>Вы<|edit-role/);
-assert.equal(run("displayName({id:'railway-admin'})"),'Владелец');
+assert.equal(run("displayName({id:'railway-admin'})"),'Куратор');
 assert.equal(run("modelStatus()"),'Внешняя модель отключена');
 assert.equal(run("snap.ai_model='deepseek-v4-flash';modelStatus()"),'');
 assert.match(run("snap.ai_checked_at=100;modelStatus()"),/Последний ответ/);
@@ -88,7 +88,7 @@ console.log('PASS: terminal command UI, model version gate, temperature and SMAR
  assert.match(run('devices()'),/Подготовить файл/);
  await handleClick(click);
  assert.deepEqual(requests.filter(x=>x.path==='/api/devices').at(-1).body,{id:'QA-03',label:'Test',room:'QA',pair:true,allow_repair:false});
- assert.match(get('#dialog-content').innerHTML,/Скачать LabWatch-0.8.9.exe/);
+ assert.match(get('#dialog-content').innerHTML,/Скачать LabWatch-0.9.0.exe/);
  assert.doesNotMatch(get('#dialog-content').innerHTML,/one-time|staff-key/);
  run("hideDialog();snap.devices=[{id:'QA-03',label:'Test',room:'QA',state:'ready',kind:'real',fresh:true,agent_version:'0.7.0',connected:true}];inspect('QA-03')");
  assert.match(get('#dialog-content').innerHTML,/Приостановить сбор/);

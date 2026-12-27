@@ -18,7 +18,7 @@ function modalInfo(text,err=false){
 }
 const modalMsg='<div id="modal-message" role="status"></div>';
 function deviceSetup(d){
- const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.8.9')+'.exe';
+ const filename='LabWatch-'+(/^\d+\.\d+\.\d+$/.test(snap.version)?snap.version:'0.9.0')+'.exe';
  const command='.\\'+filename+' install';
  desk.detail=null;
  desk.setup={id:d.id,expires:d.expires};
@@ -223,19 +223,15 @@ function deskSubmit(f,formID){
    const r=await json('/api/devices/'+encodeURIComponent(f.dataset.id)+'/pair',{allow_repair:data.has('allow_repair')});deviceSetup(r)
   }
   if(formID==='role-form'){
-   const role=value('role'),member=desk.members.find(m=>m.id===f.dataset.id),title=value('title');
-   const path='/api/accounts/'+encodeURIComponent(f.dataset.id);
-   if(role===member.role){
-    await json(path+'/title',{title});hideDialog();notify('Название роли сохранено');await loadPane('settings');return
-   }
+   const role=value('role'),path='/api/accounts/'+encodeURIComponent(f.dataset.id);
    if(!confirm('Изменить права доступа на «'+roleLabel[role]+'»? Пользователю потребуется войти заново.'))return;
-   const result=await json(path+'/role',{role,title});
+   const result=await json(path+'/role',{role});
    hideDialog();if(result.key)showKey(result);else notify('Права изменены. Логин и пароль сохранены.');
 
    await loadPane('settings');return
   }
   if(formID==='profile-form'){
-   await json('/api/profile',{display:value('display'),title:value('title')});notify('Профиль сохранён');return
+   await json('/api/profile',{display:value('display')});notify('Профиль сохранён');return
   }
   if(formID==='member-form'){
    if(value('role')==='curator'&&!confirm('Выдать полный доступ к управлению всей техникой и настройкам?'))return;

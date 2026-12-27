@@ -30,7 +30,7 @@
   target.value=desk.device;target.disabled=desk.aiWait;
   $('#mini-form button').disabled=desk.aiWait;
   if(desk.device&&!snap.devices.some(d=>d.id===desk.device)){target.add(new Option('ПК недоступен',desk.device,true,true));delete target.dataset.items}
-  const html=desk.history.slice(-8).map(m=>'<p class="mine">'+e(m.q)+'</p><p><b>'+e(m.ai?'Луч':m.source)+'</b><br>'+answerText(m.text)+(m.check?'<br>'+e(checkStatus(m.check)):'')+(m.batch?'<br>'+e(batchStatus(m.batch)):'')+(m.reason?'<br>'+e(m.reason):'')+'</p>').join('')+
+  const html=desk.history.slice(-8).map(m=>'<p class="mine">'+e(m.q)+'</p><p><b>'+e(m.ai?'Луч':m.source)+'</b><br>'+answerText(m.text)+(m.check?'<br>'+e(checkStatus(m.check)):'')+(m.batch?'<br>'+e(batchStatus(m.batch)):'')+(m.reason?'<br>'+e(m.reason):'')+'</p>'+planCard(m)).join('')+
    (desk.aiWait?'<p class="mine">'+e(desk.pending)+'</p><p>'+typingDots()+' Готовлю ответ</p>':'');
   const next=html+(desk.chatError?'<p role="alert">'+e(desk.chatError)+'</p>':'')||'<div class="mini-welcome"><span class="ray">'+face+'</span><b>Чем помочь?</b><p>'+e(desk.device?'Выбран '+desk.device:snap.devices.length?'Могу проверить один ноутбук или весь кабинет.':'Подскажу, как подключить первый ноутбук.')+'</p></div>';
   if(log.dataset.last!==next){log.innerHTML=next;log.dataset.last=next;log.scrollTop=log.querySelector('.mini-welcome')?0:log.scrollHeight}

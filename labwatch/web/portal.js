@@ -1,7 +1,7 @@
 'use strict';
-const themes={blue:'Синяя',pink:'Розовая',green:'Зелёная'};
+const themes={light:'Светлая',dark:'Тёмная'};
 function applyTheme(v){
- const name=Object.hasOwn(themes,v)?v:'blue';
+ const name=Object.hasOwn(themes,v)?v:'light';
  if(document.documentElement)document.documentElement.dataset.theme=name;
 }
 function modelName(id){
@@ -45,25 +45,23 @@ async function loadPane(section){
   }
  }catch(err){if(current===desk&&page===section)notify(err.message,true)}
 }
-const roleLabel={student:'Ученик',curator:'Куратор',director:'Наблюдатель'};
+const roleLabel={student:'Ученик',curator:'Куратор'};
 const ownerId=id=>id==='railway-admin'||id==='bootstrap';
-const ownerAccount=()=>ownerId(snap.staff.id);
 function displayName(m){
  const name=m.display?.trim();
- return name&&!ownerId(name)?name:ownerId(m.id)?'Владелец':m.id
+ return name&&!ownerId(name)?name:ownerId(m.id)?'Куратор':m.id
 }
 function actorLabel(actor){
  const id=String(actor||'').replace(/^(curator|staff|admin):/,'');
  if(id==='server-admin')return 'Система';
- if(ownerId(id))return id===snap.staff.id?displayName(snap.staff):'Владелец';
+ if(ownerId(id))return id===snap.staff.id?displayName(snap.staff):'Куратор';
  return actor
 }
 function accountInfo(m){
- const title=m.title?.trim(),role=roleLabel[m.role];
+ const role=roleLabel[m.role];
  const labels=[];
  if(m.display&&!ownerId(m.id)&&m.id!==m.display&&m.id!==snap.staff.id)labels.push(m.id);
- labels.push(title||role);
- if(!ownerId(m.id)&&m.id!==snap.staff.id&&title&&title.toLowerCase()!==role.toLowerCase())labels.push('Права: '+role);
+ if(displayName(m)!==role)labels.push(role);
  if(!m.active)labels.push('Доступ отозван');
  return labels.join(' · ')
 }
@@ -74,19 +72,19 @@ function accountRows(){
   const own=m.id===snap.staff.id;
   const info='<div><strong>'+e(displayName(m))+'</strong><p class="muted small">'+e(accountInfo(m))+'</p></div>';
   if(own||root)return '<div class="account-row account-static">'+info+'</div>';
-  const actions=m.role==='director'&&!ownerAccount()?'<span class="muted small">Только просмотр</span>':
-   '<div>'+(m.active&&ownerAccount()?btn('edit-role','Роль',m.id,'flat btn-sm'):'')+btn('rotate-account','Сменить доступ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>';
+  const actions=
+   '<div>'+(m.active?btn('edit-role','Роль',m.id,'flat btn-sm'):'')+btn('rotate-account','Сменить доступ',m.id,'flat btn-sm')+(m.active?btn('revoke-account','Отозвать',m.id,'link-button btn-sm'):'')+'</div>';
   return '<div class="account-row">'+info+actions+'</div>'
  }).join('')
 }
 function showKey(r){
- showDialog(dlgTop('Личный ключ · '+r.id)+'<p>'+(r.role==='student'?'Ученику будут видны только его выдачи.':r.role==='director'?'Доступна только сводка.':'Куратор может управлять техникой и аккаунтами.')+' Скопируйте ключ сейчас и передайте лично. Повторно он не отображается.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg)
+ showDialog(dlgTop('Личный ключ · '+r.id)+'<p>'+(r.role==='student'?'Ученику будут видны только его выдачи.':'Куратор может управлять техникой и аккаунтами.')+' Скопируйте ключ сейчас и передайте лично. Повторно он не отображается.</p><pre class="secret" id="staff-key">'+e(r.key)+'</pre>'+btn('copy','Скопировать','staff-key','primary')+modalMsg)
 }
 function profile(){
  const colors=Object.entries(themes).map(([v,title])=>'<button class="swatch swatch-'+v+'" type="button" data-action="theme" data-id="'+v+'" aria-pressed="'+(v===snap.theme)+'"><span></span>'+title+'</button>').join('');
  const style=panel('Оформление','<div class="panel-body"><p class="muted">Тема вашего кабинета</p><div class="swatches">'+colors+'</div></div>');
  if(!isAdmin())return style;
- const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(displayName(snap.staff))+'"></label><label>Роль<input name="title" maxlength="40" placeholder="Куратор" value="'+e(snap.staff.title)+'" aria-describedby="title-note"></label><small class="muted" id="title-note">Здесь меняется только подпись в профиле.</small><button class="secondary">Сохранить</button></form></div>');
+ const profile=panel('Мой профиль','<div class="panel-body"><form id="profile-form" class="stack"><label>Имя<input name="display" maxlength="60" required value="'+e(displayName(snap.staff))+'"></label><button class="secondary">Сохранить</button></form></div>');
  return '<div class="preferences personal">'+profile+style+'</div>'
 }
 function modelStatus(){
@@ -106,7 +104,7 @@ function settings(){
  if(!isAdmin())return profile();
  const ai=panel('Помощник','<div class="panel-body"><div id="model-summary">'+modelSummary()+'</div>'+
   (snap.ai_editable?'<div class="actions">'+btn('ai-settings','Настроить подключение')+'</div>':'')+'</div>');
- const people=panel('Аккаунты','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Права доступа<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option>'+(ownerAccount()?'<option value="director">Наблюдатель</option>':'')+'</select></label><label>Имя<input name="display" maxlength="60" required autocomplete="off"></label></div>'+
+ const people=panel('Аккаунты','<div class="panel-body"><form id="member-form" class="stack"><div class="form-row"><label>Права доступа<select name="role"><option value="student">Ученик</option><option value="curator">Куратор</option></select></label><label>Имя<input name="display" maxlength="60" required autocomplete="off"></label></div>'+
  '<div class="form-row"><label>Логин<input name="username" maxlength="32" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\-]*" placeholder="ivan08" autocomplete="off"></label><label>Пароль<input name="password" type="password" required minlength="10" maxlength="128" placeholder="От 10 символов" autocomplete="new-password"></label></div><button class="primary">Создать аккаунт</button></form><div id="members">'+accountRows()+'</div></div>');
  return '<div class="preferences management">'+people+ai+'</div>'
 }
@@ -114,9 +112,9 @@ function software(){
  const status={waiting:'Ждёт на ПК',manual:'Вручную',running:'Устанавливается',finished:'WinGet завершён',verified:'Проверено',cancelled:'Отменено',expired:'Срок истёк',unconfirmed:'Нет результата',declined:'Отклонено',failed:'Ошибка установки'};
  const rows=(desk.jobs||[]).map(j=>'<div class="account-row"><div><strong>'+e(j.label)+'</strong> · '+e(j.device)+'<p class="small muted">'+dt(j.changed)+' · '+e(actorLabel(j.owner))+'</p></div><div><span class="job-state">'+e(status[j.state])+'</span>'+
  (['waiting','manual','failed','finished','unconfirmed'].includes(j.state)?btn('verify-app','Проверено',j.id,'flat btn-sm'):'')+(['manual','waiting','failed'].includes(j.state)?btn('cancel-app','Отменить',j.id,'link-button btn-sm'):'')+'</div></div>').join('');
- return panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите помощнику, например «Установи VS Code на PC-01» или «Обнови Python на PC-01». Проверьте перечень устройств и подтвердите заявку.</p>'+
- '<p>На ноутбуке откройте установленный LabWatch.exe из папки Program Files / LabWatchHealth от имени администратора. Подтвердите выбранную программу. Для обновлений нужны агент 0.8.5 и WinGet.</p>'+
- '<p class="muted">Каталог · '+e(desk.catalog.join(' · ')||'Загружается…')+'. Прочие программы IT устанавливает вручную. Заявки действуют 24 часа.</p></div>',btn('start-app','Создать заявку','','primary'))+
+ return panel('Программы для ПК','<div class="panel-body instructions"><p>Напишите Лучу «Установи Mozilla.Firefox на PC-01». Укажите точное название или ID пакета WinGet.</p>'+
+ '<p>Одобрите действие в чате, затем откройте установленный LabWatch.exe на ПК от имени администратора. Срок действия — 24 часа.</p>'+
+ '<p class="muted">Для программ за пределами базового списка нужен агент 0.9.0.</p></div>',btn('start-app','Выбрать программу','','primary'))+
  panel('Заявки','<div class="panel-body">'+(rows||'<p class="muted">'+(desk.jobs?'Пока нет заявок.':'Загружаю…')+'</p>')+'</div>',btn('refresh-apps','Обновить','','flat btn-sm'))
 }
 function newChat(device=''){
@@ -199,15 +197,6 @@ function diagnosisCards(m){
   return '<div class="work-plan"><strong>'+e(i.device_id)+' · '+e(i.title)+'</strong><p>'+e(pending||(i.can_approve?'Агент может пересоздать служебный кеш LabWatch. Личные файлы не затрагиваются.':steps[i.kind]||i.diagnosis))+'</p>'+(i.can_approve?btn('approve','Согласовать восстановление',i.id,'primary btn-sm'):'')+'</div>'
  }).join('');
 }
-function autoReview(){
- const job=desk.review;
- if(!job||desk.aiWait||!snap.ai_model||document.hidden)return;
- if(job.seq!==desk.turn||job.id!==desk.device||snap.now-job.requested>60){desk.review=null;return}
- const d=snap.devices.find(x=>x.id===job.id);
- if(!d?.fresh||d.checking||!d.checked_at||d.checked_at<job.requested)return;
- desk.review=null;
- sendChat('Разбери свежую диагностику. Кратко оцени готовность, риски и следующий безопасный шаг. Отделяй факты от предположений.',d.checked_at)
-}
 function refreshChecks(){
  for(const el of document.querySelectorAll('[data-diagnosis]')){
   const html=diagnosisCards(desk.history[Number(el.dataset.diagnosis)]);
@@ -222,12 +211,18 @@ function refreshChecks(){
   const txt=checkStatus(el.dataset.check);if(txt!==el.textContent)el.textContent=txt
  }
 }
+function planCard(m){
+ const p=m.plan;if(!p)return '';
+ const active=!m.closed&&!m.confirmed&&p.expires>snap.now;
+ const status=m.confirmed?'Одобрено':m.closed?'План закрыт':'Время подтверждения истекло';
+ return '<div class="work-plan"><strong>'+e(p.app)+' · '+p.targets.length+' ПК</strong><p>'+e(p.targets.join(', '))+'</p>'+
+  (p.excluded.length?'<p class="muted small">Исключены · '+e(p.excluded.join(', '))+'</p>':'')+
+  '<div class="actions">'+(active?btn('approve-app',p.manual?'Записать вручную':'Разрешить',p.id,'primary btn-sm')+btn('dismiss-app','Отмена',p.id,'flat btn-sm'):
+  '<span class="muted small">'+status+'</span>'+(m.confirmed?btn('open-jobs','К установкам','','link-button btn-sm'):''))+'</div></div>'
+}
 function turnHtml(m,i){
  const opinions=(m.opinions||[]).map(o=>'<details class="opinion"><summary>'+e(modelName(o.model))+(o.ok?'':' · нет ответа')+'</summary><div>'+answerText(o.text)+'</div></details>').join('');
- const p=m.plan;
- const plan=p?'<div class="work-plan"><strong>'+e(p.app)+' · '+p.targets.length+' ПК</strong><p>'+e(p.targets.join(', '))+'</p>'+
- (p.excluded.length?'<p class="muted small">Исключены · '+e(p.excluded.join(', '))+'</p>':'')+
- '<div class="actions">'+(!m.confirmed&&p.expires>snap.now?btn('approve-app','Подтвердить заявку',p.id,'primary btn-sm'):'<span class="muted small">'+(m.confirmed?'Заявка создана':'Срок плана истёк или он уже отправлен')+'</span>')+btn('open-jobs','К установкам','','link-button btn-sm')+'</div></div>':'';
+ const plan=planCard(m);
  const d=m.device||m.check;
  const help=m.check||m.incidents?.length?'<div data-diagnosis="'+i+'">'+diagnosisCards(m)+'</div>':'';
  return '<article class="turn"><div class="user-said">'+e(m.q)+'</div><div class="bot-title">'+rayFace+'<strong>'+e(m.ai?modelName(m.source.split(' / ').pop()):m.source)+'</strong></div>'+
@@ -254,22 +249,19 @@ async function sendChat(q,checkedAt=null){
  const req={device_id:desk.device||null,text:q,external:!!snap.ai_model&&desk.mode!=='local',
   advisers:desk.mode==='local'?'main':desk.mode,thread_id:desk.thread,remember:!!snap.ai_editable};
  if(checkedAt!==null)req.checked_at=checkedAt;
- if(req.external&&snap.operators?.length&&/^второе мнение\s*[:.,]?\s+/iu.test(q))req.advisers='all';
+ if(req.external&&snap.operators?.length&&/^(?:второе мнение|посоветуйся с агентами|спроси агентов)\s*[:.,]?\s+/iu.test(q))req.advisers='all';
  if(!req.remember)req.history=desk.history.slice(-4).filter(m=>m.ai).map(m=>m.q);
  desk.question='';desk.pending=q;desk.aiWait=true;desk.chatError='';clearError();if(page==='assistant')render();else window.syncMini?.();
  try{
   const result=await json('/api/assistant',req);
   if(current!==desk||seq!==desk.turn)return;
   desk.thread=result.thread_id||null;desk.history.push({...result,q});desk.history=desk.history.slice(-30);
-  if(result.check&&result.check===desk.device&&req.external&&result.requested){
-   desk.review={id:result.check,requested:result.requested,seq}
-  }
   if(result.check||result.batch||result.incidents?.length||req.external)await refresh(false)
  }catch(err){
   if(current===desk&&seq===desk.turn){desk.question=desk.question||q;desk.chatError=err.message;notify(err.message,true)}
  }finally{
   if(current===desk&&seq===desk.turn){
-   desk.aiWait=false;desk.pending='';window.syncMini?.();autoReview();
+   desk.aiWait=false;desk.pending='';window.syncMini?.();
    if(page==='assistant'){render();if(window.innerWidth>800)$('#ask-text')?.focus()}
   }
  }
@@ -284,12 +276,11 @@ async function dialogList(){
 function handlePortal(a,id,t){
  if(a==='edit-role'){
   const m=desk.members.find(x=>x.id===id);
-  showDialog(dlgTop('Роль · '+id)+'<form id="role-form" class="stack" data-id="'+e(id)+'"><label>Роль<input name="title" maxlength="40" value="'+e(m.title)+'" placeholder="'+roleLabel[m.role]+'"></label><label>Права доступа<select name="role">'+Object.entries(roleLabel).map(([v,label])=>'<option value="'+v+'" '+(m.role===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p class="muted small" id="role-info"></p><button class="primary">Сохранить роль</button></form>'+modalMsg);
+  showDialog(dlgTop('Роль · '+id)+'<form id="role-form" class="stack" data-id="'+e(id)+'"><label>Права доступа<select name="role">'+Object.entries(roleLabel).map(([v,label])=>'<option value="'+v+'" '+(m.role===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p class="muted small" id="role-info"></p><button class="primary">Сохранить роль</button></form>'+modalMsg);
   const sel=$('#role-form select');
-  const field=$('#role-form input');
-  field.oninput=sel.onchange=()=>{
-   $('#role-info').textContent={curator:'Управление устройствами, аккаунтами и ИИ.',director:'Только сводка по кабинетам и проблемам.',student:'Выдача и возврат своего ноутбука.'}[sel.value];
-   $('#role-form button').disabled=sel.value===m.role&&field.value===(m.title||"")
+  sel.onchange=()=>{
+   $('#role-info').textContent={curator:'Управление устройствами, аккаунтами и ИИ.',student:'Выдача и возврат своего ноутбука.'}[sel.value];
+   $('#role-form button').disabled=sel.value===m.role
   };sel.onchange();return true
  }
  if(a==='new-chat'){newChat(desk.device);render();$('#ask-text').focus();return true}
@@ -297,7 +288,7 @@ function handlePortal(a,id,t){
  if(a==='open-jobs'){go('software');return true}
  if(a==='start-app'){newChat();desk.question='Установи ';go('assistant');$('#ask-text').focus();return true}
  if(a==='refresh-apps'){loadPane('software');return true}
- if(!['dialogs','open-chat','delete-chat','theme','revoke-account','rotate-account','approve-app','verify-app','cancel-app'].includes(a))return false;
+ if(!['dialogs','open-chat','delete-chat','theme','revoke-account','rotate-account','approve-app','dismiss-app','verify-app','cancel-app'].includes(a))return false;
  actionWork(async()=>{
   if(a==='theme'){
    const r=await json('/api/preferences',{theme:id});snap.theme=r.theme;applyTheme(r.theme);document.querySelectorAll('.swatch').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.id===r.theme)));notify('Тема сохранена');return
@@ -321,10 +312,13 @@ function handlePortal(a,id,t){
    if(rotate)showKey(r);else notify('Доступ отозван');
    await loadPane('settings');return
   }
-  if(a==='approve-app'){
-   const result=await json('/api/software/'+id+'/confirm',{});
-   const row=desk.history.find(m=>m.plan?.id===id);if(row)row.confirmed=true;
-   notify('Заявка создана · '+result.count+' ПК');return
+  if(a==='approve-app'||a==='dismiss-app'){
+   const row=desk.history.find(m=>m.plan?.id===id);
+   if(!row||row.closed||row.confirmed)return;
+   const ok=a==='approve-app';
+   const result=await json('/api/software/'+id+(ok?'/confirm':'/dismiss'),{});
+   row.confirmed=ok;row.closed=!ok;window.syncMini?.();
+   notify(ok?'Одобрено · '+result.count+' ПК':'Отменено');return
   }
   if(a==='verify-app'&&!confirm('Вы проверили установку приложения на этом ПК?'))return;
   await json('/api/software/'+id+'/decision',{decision:a==='verify-app'?'verified':'cancelled'});

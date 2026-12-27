@@ -21,7 +21,8 @@ class Access(unittest.TestCase):
  def tearDown(self):
   self.g.__exit__(None,None,None);self.c.__exit__(None,None,None);self.tmp.cleanup()
  def test_student_cannot_read_or_change(self):
-  for token in ("", "invented-student-key", self.ag, ADMIN):
+  for index,token in enumerate(("", "invented-student-key", self.ag, ADMIN)):
+   self.c.app.state.store.clock=lambda: 100000+index*901
    h=auth(token)
    self.assertEqual(self.c.get("/api/state",headers=h).status_code,401)
    self.assertEqual(self.c.post("/api/checkout",headers=h,json={"device_id":"TEST-01","borrower":"U-01"}).status_code,401)

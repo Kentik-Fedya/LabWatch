@@ -40,7 +40,7 @@ class Panel(unittest.TestCase):
    for h in [{},self.pupil]:
     self.assertIn(self.post("installer",{"code":code},h).status_code,(401,403))
    r=self.post("installer",{"code":code})
-   self.assertIn("LabWatch-0.8.9.exe",r.headers["content-disposition"])
+   self.assertIn("LabWatch-0.9.0.exe",r.headers["content-disposition"])
    self.assertEqual(r.content,b"MZsigned-test-body"+TRAILER+code.encode())
    self.assertNotIn(self.env["LABWATCH_ADMIN_KEY"].encode(),r.content)
    self.assertIn("no-store",r.headers["cache-control"])
@@ -145,12 +145,12 @@ class Panel(unittest.TestCase):
   self.assertEqual(self.post("accounts",{"role":"admin","username":"S1"}).status_code,422)
   self.assertEqual(self.post("accounts",{"role":"curator","username":"u01"}).status_code,409)
  def test_themes_and_persistence(self):
-  for color in ("green","pink","blue","green"):
+  for color in ("dark","light","dark"):
    self.assertEqual(self.post("preferences",{"theme":color},self.cur).json()["theme"],color)
   self.assertEqual(self.post("preferences",{"theme":"custom"},self.cur).status_code,422)
-  self.assertEqual(self.state()["theme"],"blue")
+  self.assertEqual(self.state()["theme"],"light")
   with TestClient(build(self.env)) as c:
-   self.assertEqual(c.get("/api/state",headers=self.cur).json()["theme"],"green")
+   self.assertEqual(c.get("/api/state",headers=self.cur).json()["theme"],"dark")
  def test_private_context_and_models(self):
   with patch("labwatch.ai.http.client.HTTPSConnection") as conn:
    res=conn.return_value.getresponse.return_value
@@ -287,6 +287,36 @@ class Panel(unittest.TestCase):
   self.assertEqual(self.post("checkout",{"device_id":"QA-01","borrower":"U01","manual_confirmed":True}).status_code,409)
   self.assertEqual(post_status("finished").status_code,200)
   self.assertFalse(self.post("agent/QA-01/apps",{},self.agent).json()["items"])
+ def test_exact_package_preview_and_cancellation(self):
+  self.enroll();self.sample(agent_version="0.9.0")
+  def order(name):
+   return self.post("assistant",{"text":"Скачай "+name+" на QA-01","external":True},self.cur)
+  with patch("labwatch.ai.http.client.HTTPSConnection") as network:
+   self.assertEqual(order("App --silent").status_code,422)
+   self.assertEqual(order("https://example.com/app").status_code,422)
+   plan=order("Blender").json()["plan"]
+   self.assertFalse(plan["manual"])
+   start="software/"+plan["id"]
+   self.assertEqual(self.post(start+"/dismiss",{},self.adm).status_code,409)
+   self.assertEqual(self.post(start+"/dismiss",{},self.cur).status_code,200)
+   self.assertEqual(self.post(start+"/confirm",{},self.cur).status_code,409)
+   plan=order("Mozilla.Firefox").json()["plan"]
+   self.assertFalse(self.post("agent/QA-01/apps",{},self.agent).json()["items"])
+   start="software/"+plan["id"]+"/confirm"
+   self.assertEqual(self.post(start,{},self.cur).status_code,200)
+   self.assertEqual(self.post(start,{},self.cur).status_code,409)
+   self.assertEqual(self.post("agent/QA-01/apps",{},self.agent).json()["items"][0]["code"],"id:Mozilla.Firefox")
+   self.assertEqual(self.post("accounts/alice/revoke").status_code,200)
+   self.assertFalse(self.post("agent/QA-01/apps",{},self.agent).json()["items"])
+   network.assert_not_called()
+ def test_no_external_call_during_diagnostics(self):
+  self.enroll();self.sample(agent_version="0.9.0")
+  with patch.object(self.app.state.models.advisor,"chat") as chat:
+   for text in ["Какие ноутбуки готовы к выдаче?","Проверь все ПК","Статус QA-01"]:
+    r=self.post("assistant",dict(text=text,external=True))
+    self.assertEqual(r.status_code,200)
+    self.assertFalse(r.json()["ai"])
+   chat.assert_not_called()
  def test_manual_install_and_loan_guard(self):
   self.enroll();self.sample()
   def order(text):

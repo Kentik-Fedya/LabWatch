@@ -19,3 +19,14 @@ func TestApprovedUpdates(t *testing.T) {
   if _,ok:=(ticket{nonce(),code}).arguments();ok{ t.Fatal(code) }
  }
 }
+
+func TestExactSelectors(t *testing.T){
+ for _,code:=range []string{"name:Blender","id:Mozilla.Firefox","upgrade-id:Mozilla.Firefox","name:Notepad++"}{
+  args,ok:=(ticket{nonce(),code}).arguments()
+  if !ok || args[3]!="--exact" || args[4]!="--source" || args[5]!="winget" || args[8]!="--interactive"{t.Fatal(code,args)}
+  if code=="name:Blender" && args[1]!="--name"{t.Fatal(args)}
+ }
+ for _,code:=range []string{"name:","id:--help","name:https://example.org","id:local file","name:App --silent","name:a/b","name:a\nb","upgrade-name:-a","name:folder\\file"}{
+  if _,ok:=(ticket{nonce(),code}).arguments();ok{t.Fatal(code)}
+ }
+}

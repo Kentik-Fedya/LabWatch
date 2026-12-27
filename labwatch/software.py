@@ -1,4 +1,4 @@
-"""Curator requests are work orders. The monitoring service never starts installers."""
+"""Only the interactive Windows administrator tool may apply confirmed WinGet plans."""
 import re, uuid, json
 from typing import Annotated,Literal
 from fastapi import Depends
@@ -14,6 +14,19 @@ PACKAGES={
 }
 CODES=set(PACKAGES)|{"upgrade-"+key for key in PACKAGES}
 
+# The server and the interactive tool validate a single exact WinGet selector.
+# No URLs, paths, arbitrary arguments, or commands cross this boundary.
+PRODUCT = re.compile(r"[A-Za-z0-9А-Яа-яЁё][A-Za-z0-9А-Яа-яЁё .+#_-]{0,59}")
+PACKAGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+-]*(?:[.][A-Za-z0-9][A-Za-z0-9_+-]*)+")
+def supported(code,d):
+    if code=="manual":return True
+    if code in CODES:return not code.startswith("upgrade-") or supports_upgrade(d)
+    field,_,value=code.removeprefix("upgrade-").partition(":")
+    try:version=tuple(map(int,(d["agent_version"] or "").split(".")))
+    except ValueError:return False
+    return (version>=(0,9,0) and bool(PRODUCT.fullmatch(value)) and " --" not in value
+            and (field=="name" or field=="id" and bool(PACKAGE_ID.fullmatch(value))))
+
 def supports_upgrade(d):
     try:return tuple(map(int,(d["agent_version"] or "").split(".")))>=(0,8,5)
     except ValueError:return False
@@ -27,10 +40,17 @@ def init(c):
        id TEXT PRIMARY KEY, plan TEXT NOT NULL REFERENCES workplans(id),
        device TEXT NOT NULL REFERENCES devices(id), binding TEXT, state TEXT NOT NULL, changed REAL NOT NULL);
       CREATE INDEX IF NOT EXISTS software_device ON software_jobs(device,state);
+      CREATE TRIGGER IF NOT EXISTS retire_plans AFTER UPDATE OF token_hash,active ON staff
+      WHEN OLD.token_hash<>NEW.token_hash OR NEW.active=0
+      BEGIN
+        DELETE FROM workplans WHERE owner=OLD.id AND confirmed=0;
+        UPDATE software_jobs SET state='cancelled' WHERE state IN ('waiting','manual')
+           AND plan IN (SELECT id FROM workplans WHERE owner=OLD.id);
+      END;
     """)
 
 def expire(c,now):
-    c.execute("DELETE FROM workplans WHERE confirmed=0 AND created<?",(now-300,))
+    c.execute("DELETE FROM workplans WHERE confirmed=0 AND created<=?",(now-300,))
     c.execute("UPDATE software_jobs SET state='expired' WHERE state IN ('waiting','manual') AND changed<?",(now-86400,))
     c.execute("UPDATE software_jobs SET state='unconfirmed' WHERE state='running' AND changed<?",(now-3600,))
     c.execute("DELETE FROM software_jobs WHERE changed<?",(now-30*86400,))
@@ -48,14 +68,16 @@ def preview(store,owner,q,selected):
     if not match:return None
     chunks=re.split(r"(?i)\s+(?:на|в|всем|on)\s+",match.group(2),maxsplit=1)
     raw=chunks[0].strip(' «»"')
-    if not re.fullmatch(r"[\w .+#-]{1,60}",raw) or raw.startswith(("-", ".")):
+    if not PRODUCT.fullmatch(raw) or " --" in raw:
         raise Fault(422,"Укажите только название программы и цель. Например, «Установи VS Code на PC-01».")
     key=next((k for k,(_,aliases) in PACKAGES.items() if raw.casefold() in aliases),"manual")
     label=PACKAGES[key][0] if key in PACKAGES else raw
+    if key=="manual":
+        key=("id:" if PACKAGE_ID.fullmatch(raw) else "name:")+raw
     upgrade=match.group(1).casefold().startswith(("обнов","up"))
     if upgrade:
         label="Обновление · "+label
-        if key!="manual":key="upgrade-"+key
+        key="upgrade-"+key
     target=chunks[1].strip().casefold() if len(chunks)>1 else (selected or "").casefold()
     if selected and target!=selected.casefold():
         raise Fault(409,"Команда относится к другой группе или ПК. Сначала смените выбор в чате.")
@@ -74,9 +96,11 @@ def preview(store,owner,q,selected):
                 devices=[d for d in devices if d["room"].casefold() in (room,"кабинет "+room)]
             else:raise Fault(404,"Не найден точный ID. Укажите ID из «Устройств», кабинет или «все ПК».")
         if not devices:raise Fault(409,"В выбранной группе нет зарегистрированных ПК.")
+        if key not in CODES and not any(supported(key,d) for d in devices):
+            key="manual"  # retain the explicit manual fallback for legacy clients
         allowed=[];excluded=[]
         for d in devices:
-            (allowed if eligible(c,d,store) and (not upgrade or key=="manual" or supports_upgrade(d)) else excluded).append(d["id"])
+            (allowed if eligible(c,d,store) and supported(key,d) else excluded).append(d["id"])
         if not allowed:raise Fault(409,"Нет доступных устройств. Для обновлений нужен агент 0.8.5+. Выданные, отключённые, занятые и приостановленные ПК исключены.")
         if c.execute("SELECT COUNT(*) FROM workplans WHERE owner=? AND confirmed=0",(owner,)).fetchone()[0]>=30:
             raise Fault(429,"Слишком много черновиков. Повторите через пять минут.")
@@ -94,9 +118,9 @@ def confirm(store,owner,pid):
         if not isinstance(names,dict) or not names:raise Fault(409,"Подготовьте новый план")
         for name,binding in names.items():
             d=store._device(c,name)
-            if not eligible(c,d,store) or (p["code"].startswith("upgrade-") and not supports_upgrade(d)) or d["token_hash"]!=binding or c.execute("SELECT 1 FROM software_jobs j JOIN workplans p ON p.id=j.plan WHERE j.device=? AND p.label=? AND j.state IN ('waiting','manual','running')",(name,p["label"])).fetchone():
+            if not eligible(c,d,store) or not supported(p["code"],d) or d["token_hash"]!=binding or c.execute("SELECT 1 FROM software_jobs j JOIN workplans p ON p.id=j.plan WHERE j.device=? AND p.label=? AND j.state IN ('waiting','manual','running')",(name,p["label"])).fetchone():
                 raise Fault(409,"Состояние "+name+" изменилось или заявка уже существует. Проверьте список.")
-            # Requests for a non-catalog product never leave the web dashboard.
+            # Legacy manual jobs never leave the dashboard.
             mode="manual" if p["code"]=="manual" else "waiting"
             c.execute("INSERT INTO software_jobs VALUES (?,?,?,?,?,?)",(uuid.uuid4().hex,pid,name,d["token_hash"],mode,now))
         c.execute("UPDATE workplans SET confirmed=1 WHERE id=?",(pid,))
@@ -129,6 +153,13 @@ def routes(app,store,staff,agent_token):
     def approve(id:ID,user:Annotated[dict,Depends(staff)]):
         return confirm(store,user["id"],id)
 
+    @app.post("/api/software/{id}/dismiss")
+    def dismiss(id:ID,user:Annotated[dict,Depends(staff)]):
+        with store.tx() as c:
+            if not c.execute("DELETE FROM workplans WHERE id=? AND owner=? AND confirmed=0",(id,user["id"])).rowcount:
+                raise Fault(409,"План уже закрыт")
+        return {"ok":True}
+
     @app.post("/api/software/{id}/decision")
     def decision(id:ID,b:Decision,user:Annotated[dict,Depends(staff)]):
         with store.tx() as c:
@@ -151,7 +182,7 @@ def routes(app,store,staff,agent_token):
             if not eligible(c,d,store):return {"items":[]}
             return {"items":[dict(r) for r in c.execute("""SELECT j.id,p.code FROM software_jobs j
                  JOIN workplans p ON p.id=j.plan WHERE j.device=? AND j.binding=? AND j.state='waiting'
-                 ORDER BY j.changed LIMIT 10""",(id,d["token_hash"])) if r["code"] in CODES and (not r["code"].startswith("upgrade-") or supports_upgrade(d))]}
+                 ORDER BY j.changed LIMIT 10""",(id,d["token_hash"])) if r["code"]!="manual" and supported(r["code"],d)]}
 
     @app.post("/api/agent/{id}/apps-result")
     def report(id:Device,b:Result,token:str=Depends(agent_token)):
@@ -160,7 +191,7 @@ def routes(app,store,staff,agent_token):
             expire(c,store.clock())
             d=store._device(c,id)
             row=c.execute("SELECT j.*,p.code FROM software_jobs j JOIN workplans p ON j.plan=p.id WHERE j.id=? AND j.device=? AND j.binding=?",(b.id,id,d["token_hash"])).fetchone()
-            if not row or row["code"] not in CODES:raise Fault(404,"Заявка не найдена")
+            if not row or row["code"]=="manual" or not supported(row["code"],d):raise Fault(404,"Заявка не найдена")
             if b.status in ("start","declined"):
                 if row["state"]!="waiting" or not eligible(c,d,store) or (row["code"].startswith("upgrade-") and not supports_upgrade(d)):raise Fault(409,"Заявка недоступна")
             elif row["state"]!="running":raise Fault(409,"Установка ещё не началась или уже закрыта")

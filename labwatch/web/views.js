@@ -85,11 +85,3 @@ function agents(){
  (rows||'<p class="empty">'+(list.length?'По запросу ничего не найдено.':'Добавьте ноутбук. Установщик появится после ввода ID и кабинета.')+'</p>')+
  '</div>',search)
 }
-function summaryView(){
- const c=snap.counts;
- const values=[['Ноутбуков',c.total],['Готовы',c.ready],['Выданы',c.issued],['Проблемы',c.incidents]];
- const rooms=Object.entries(snap.rooms);
- const stats='<div class="stats">'+values.map(([label,count])=>'<div class="stat"><div><strong>'+count+'</strong>'+label+'</div></div>').join('')+'</div>';
- const grid=rooms.length?'<div class="table-wrap"><table class="inventory"><thead><tr><th>Кабинет</th><th>Всего</th><th>Готовы</th><th>Выданы</th></tr></thead><tbody>'+rooms.map(([room,d])=>'<tr><td>'+e(room)+'</td><td>'+d.total+'</td><td>'+d.ready+'</td><td>'+d.issued+'</td></tr>').join('')+'</tbody></table></div>':'<p class="empty">Ноутбуки пока не подключены.</p>';
- return stats+panel('По кабинетам',grid)+(snap.issues.length?panel('Требуют внимания','<div class="panel-body">'+snap.issues.map(i=>'<div class="account-row"><b>'+e(i.room)+' · '+e(i.device_id)+'</b>'+e(i.title)+'</div>').join('')+'</div>'):'')
-}

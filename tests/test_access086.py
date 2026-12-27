@@ -86,37 +86,17 @@ class Accounts(unittest.TestCase):
         login,old=self.create("learner","student")
         _,staff=self.create("mentor","curator")
         endpoint="accounts/learner/role"
-        for h in (old,staff):
-            self.assertEqual(self.post(endpoint,{"role":"curator"},h).status_code,403)
-        self.assertEqual(self.post("accounts/railway-admin/role",{"role":"director"}).status_code,403)
-        self.post("devices",dict(id="D01",room="Lab",label="device"))
-        for role in ["director","curator","student"]:
-            r=self.post(endpoint,{"role":role})
+        self.assertEqual(self.post(endpoint,{"role":"curator"},old).status_code,403)
+        self.assertEqual(self.post(endpoint,{"role":"director"}).status_code,422)
+        self.assertEqual(self.post("accounts/railway-admin/role",{"role":"student"}).status_code,403)
+        self.assertEqual(self.post("accounts/mentor/role",{"role":"student"},staff).status_code,403)
+        for role in ["curator","student"]:
+            r=self.post(endpoint,{"role":role},staff)
             self.assertEqual(r.json(),{"id":"learner","role":role})
             self.assertEqual(self.client.get("/api/state",headers=old).status_code,401)
             old=auth(self.post("login",login,{}).json()["session"])
             state=self.client.get("/api/state",headers=old).json()
             self.assertEqual(state["staff"]["role"],role)
-            if role=="director":
-                self.assertEqual(state["rooms"]["Lab"]["total"],1)
-                self.assertFalse({"loans","devices","reports","audit"} & set(state))
-                for path in ("accounts","dialogs","label/D01","ai/providers"):
-                    self.assertEqual(self.client.get("/api/"+path,headers=old).status_code,403)
-                for path,data in [("assistant",{"text":"Test"}),("student/scan",{"code":"x"*24}),("devices/D01/pause",{})]:
-                    self.assertEqual(self.post(path,data,old).status_code,403)
-    def test_role_title_is_independent_of_access(self):
-        login,h=self.create("mentor","curator")
-        self.assertEqual(self.post("director-session",{},h).status_code,404)
-        self.assertEqual(self.post("profile",dict(display="Тест",title="Директор"),h).status_code,200)
-        state=self.client.get("/api/state",headers=h).json()
-        self.assertEqual(state["staff"]["title"],"Директор")
-        self.assertEqual(state["staff"]["role"],"curator")
-        self.assertEqual(self.client.get("/api/accounts",headers=h).status_code,200)
-        _,student=self.create("child","student")
-        self.assertEqual(self.post("accounts/child/title",{"title":"Куратор"},student).status_code,403)
-        self.assertEqual(self.post("accounts/child/title",{"title":"Куратор"}).status_code,200)
-        self.assertEqual(self.client.get("/api/accounts",headers=student).status_code,403)
-        self.assertEqual(self.post("accounts/mentor/title",{"title":"Завуч"}).status_code,200)
-        self.assertEqual(self.client.get("/api/state",headers=h).json()["staff"]["title"],"Завуч")
-        self.assertEqual(self.post("profile",dict(display="Тест",title=""),h).status_code,200)
-        self.assertNotIn("title",self.client.get("/api/state",headers=h).json()["staff"])
+        self.assertEqual(self.post("profile",dict(display="Тест",title="Директор"),staff).status_code,422)
+        self.assertEqual(self.post("profile",dict(display="Тест"),staff).status_code,200)
+        self.assertNotIn("title",self.client.get("/api/state",headers=staff).json()["staff"])

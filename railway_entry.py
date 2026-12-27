@@ -39,6 +39,26 @@ def configure_admin(db, env):
     finally:
         store.close()
 
+def snapshot_before_upgrade(db):
+    """A failed copy/check must prevent opening the old database for migration."""
+    import sqlite3, tempfile
+    from contextlib import closing
+    dest=db.with_name("pilot.before-0.9.0.sqlite3")
+    if not db.is_file() or dest.exists():
+        return
+    fd,tmp=tempfile.mkstemp(dir=db.parent,prefix=".snapshot-")
+    os.close(fd)
+    try:
+        with closing(sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True)) as src, closing(sqlite3.connect(tmp)) as dst:
+            src.backup(dst)
+            dst.execute("PRAGMA journal_mode=DELETE")
+            if dst.execute("PRAGMA integrity_check").fetchall()!=[("ok",)]:
+                raise RuntimeError("Invalid backup")
+        os.replace(tmp,dest)
+        print("LabWatch pre-0.9.0 SQLite snapshot verified",flush=True)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
 def build(env=os.environ):
     path = data_dir(env)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -48,6 +68,7 @@ def build(env=os.environ):
     except (ValueError,TypeError):
         print("SandBase configuration invalid; local diagnostics remain available.",flush=True)
         cfg = None
+    snapshot_before_upgrade(db)
     configure_admin(db, env)
     return create_app(db, None, demo=False, surface="cloud", ai_config=cfg,settings_master=env["LABWATCH_ADMIN_KEY"])
 
@@ -85,15 +106,6 @@ def main():
                     print("LabWatch students: removed=%d skipped=%d active=%d curators=%d"%result,flush=True)
             except ValueError:
                 print("LabWatch students: invalid cutoff",flush=True)
-        marker=os.environ.pop("LABWATCH_SETUP_ROLES","")
-        if marker:
-            import threading
-            keys=[os.environ.pop("LABWATCH_AI_SLOT_"+str(i),"") for i in range(1,5)]
-            threading.Thread(target=app.state.models.import_roles,args=(marker,keys),daemon=True).start()
-        if os.environ.get("LABWATCH_AI_PROBE"):
-            import threading
-            threading.Thread(target=app.state.models.startup_check,
-                             args=(os.environ["LABWATCH_AI_PROBE"],),daemon=True).start()
         port = int(os.environ.get("PORT", "8080"))
         if not 1 <= port <= 65535:
             raise ValueError("Invalid PORT")

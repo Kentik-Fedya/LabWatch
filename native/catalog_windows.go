@@ -51,7 +51,7 @@ func localApps(root string)error{
   app,ok:=t.lookup();if !ok{continue}
   args,valid:=t.arguments();if !valid{continue}
   action:="Установка";if args[0]=="upgrade"{action="Обновление"}
-  msg:=fmt.Sprintf("%s · %s · %s\nПакет %s из источника winget.\n\nДа — продолжить. Нет — отклонить заявку. Отмена — выйти без изменений.",c.Device,action,app.Display,app.ID)
+  msg:=fmt.Sprintf("%s · %s · %s\nТочное совпадение %s %s в каталоге WinGet.\n\nДа — продолжить. Нет — отклонить заявку. Отмена — выйти без изменений.",c.Device,action,app.Display,args[1],app.ID)
   decision:=prompt("LabWatch · "+action+" для всех пользователей",msg,0x123)
   report:=func(state string)error{return c.post(ctx,"apps-result",map[string]string{"id":t.ID,"status":state},&Reply{})}
   if decision==7{if err=report("declined");err!=nil{return err};continue}

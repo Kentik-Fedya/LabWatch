@@ -47,23 +47,19 @@ class Question(Body):
 class Login(Body):
     username:StaffCode
     password:SecretStr=Field(min_length=1,max_length=128)
-class Title(Body):
-    title:str=Field(max_length=40)
 class Profile(Body):
-    title:str|None=Field(default=None,max_length=40)
     display:str=Field(min_length=1,max_length=60)
 class Member(Body):
     display:str|None=Field(default=None,max_length=60)
     password:SecretStr|None=Field(default=None,min_length=10,max_length=128)
     username:StaffCode
-    role:Literal["curator","student","director"]
+    role:Literal["curator","student"]
 class RoleChange(Body):
-    title:str=Field(default="",max_length=40)
-    role:Literal["curator","student","director"]
+    role:Literal["curator","student"]
 class Limit(Body):
     cap:int=Field(ge=0,le=5000,strict=True)
 class Theme(Body):
-    theme:Literal["blue","pink","green"]
+    theme:Literal["light","dark"]
 
 def installer_available(request,surface):
     return surface=="cloud" and request.url.hostname==ORIGIN.split("//")[1] and SETUP.is_file()
@@ -203,10 +199,11 @@ def routes(app,store,staff,account,actor,settings,surface):
                 reply=assistant_reply(settings.advisor,store.snapshot(),target,q,False,[],recent_commands=store.commands(target,limit=3))
                 reply["device"]=target
         elif plan:
-            reply={"text":"Проверьте программу и список ПК. Заявка появится после подтверждения. "+
-                    ("Программа вне каталога. Установку выполняет IT вручную." if plan["manual"] else
-                     "Администратор Windows открывает установленный LabWatch.exe на ноутбуке и подтверждает действие WinGet."),
+            reply={"text":("Для этой программы нужен агент 0.9.0. На старых ПК доступна только ручная установка." if plan["manual"] else
+                           "После одобрения администратор Windows подтвердит установку в LabWatch на ПК. Источник — WinGet."),
                    "source":"План установки","ai":False,"plan":plan}
+        elif re.fullmatch(r"(?i)(?:сколько (?:устройств|пк|ноутбуков)|какие (?:пк|ноутбуки) готовы(?: к выдаче)?|сводка|готовность)[?.!]?",q):
+            reply=assistant_reply(settings.advisor,store.snapshot(),b.device_id,q,False,[])
         else:
             recent_commands=store.commands(b.device_id,limit=3) if b.device_id else ()
             snapshot=store.snapshot()
@@ -234,9 +231,10 @@ def routes(app,store,staff,account,actor,settings,surface):
         with store.lock:
             for turn in data["turns"]:
                 if turn.get("plan"):
-                    turn["confirmed"]=bool(store.db.execute(
-                        "SELECT 1 FROM workplans WHERE id=? AND owner=? AND confirmed=1",
-                        (turn["plan"]["id"],user["id"])).fetchone())
+                    row=store.db.execute("SELECT confirmed FROM workplans WHERE id=? AND owner=?",
+                        (turn["plan"]["id"],user["id"])).fetchone()
+                    turn["confirmed"]=bool(row and row[0])
+                    turn["closed"]=not row
         return data
 
     @app.post("/api/dialogs/{id}/delete")
@@ -251,8 +249,9 @@ def routes(app,store,staff,account,actor,settings,surface):
         return {"theme":portal.theme(store,user,b.theme)}
 
     @app.post("/api/login")
-    def login(b:Login):
-        return accounts.login(store,b.username,b.password.get_secret_value())
+    def login(request:Request,b:Login):
+        from .login_guard import source
+        return accounts.login(store,b.username,b.password.get_secret_value(),source(request,surface))
 
     @app.post("/api/logout")
     def logout(request:Request,user:Annotated[dict,Depends(account)]):
@@ -261,25 +260,10 @@ def routes(app,store,staff,account,actor,settings,surface):
             c.execute("DELETE FROM sessions WHERE hash=?",(digest(request.headers["authorization"][7:]),))
         return {"ok":True}
 
-    def save_title(c,uid,value):
-        if not value.strip():
-            c.execute("DELETE FROM titles WHERE owner=?",(uid,))
-            return
-        c.execute("INSERT OR REPLACE INTO titles VALUES(?,?)",(uid,accounts.name(value)))
-
-    @app.post("/api/accounts/{id}/title")
-    def title(id:StaffCode,b:Title,user:Annotated[dict,Depends(staff)]):
-        if user["id"] not in ("railway-admin","bootstrap"):raise Fault(403,"Нужен владелец")
-        with store.tx() as c:
-            if not c.execute("SELECT 1 FROM people WHERE id=?",(id,)).fetchone():raise Fault(404,"Аккаунт не найден")
-            save_title(c,id,b.title)
-        return {"ok":True}
-
     @app.post("/api/profile")
     def profile(b:Profile,user:Annotated[dict,Depends(staff)]):
         display=accounts.name(b.display)
         with store.tx() as c:
-            if b.title is not None:save_title(c,user["id"],b.title)
             c.execute("INSERT INTO profiles(owner,display) VALUES (?,?) ON CONFLICT(owner) DO UPDATE SET display=excluded.display",(user["id"],display))
         return {"display":display}
 
@@ -299,7 +283,7 @@ def routes(app,store,staff,account,actor,settings,surface):
 
     @app.post("/api/accounts/{id}/role")
     def change_role(id:StaffCode,b:RoleChange,user:Annotated[dict,Depends(staff)]):
-        return portal.switch_role(store,user,id,b.role,accounts.name(b.title) if b.title.strip() else "")
+        return portal.switch_role(store,user,id,b.role)
 
     @app.post("/api/accounts/{id}/revoke")
     def revoke(id:StaffCode,user:Annotated[dict,Depends(staff)]):

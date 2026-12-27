@@ -181,7 +181,7 @@ class Store:
   with self.lock:return [dict(r) for r in self.db.execute("SELECT id,'curator' AS role,active FROM staff ORDER BY id")]
  def staff_access(self,token):
   with self.lock:
-   r=self.db.execute("SELECT id,'curator' AS role FROM staff WHERE id NOT IN (SELECT owner FROM directors) AND token_hash=? AND active=1",(digest(token),)).fetchone()
+   r=self.db.execute("SELECT id,'curator' AS role FROM staff WHERE token_hash=? AND active=1",(digest(token),)).fetchone()
    return dict(r) if r else None
  def is_internal_key(self,token):
   with self.lock:

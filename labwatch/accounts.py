@@ -18,27 +18,27 @@ def name(value):
         raise Fault(422,"Проверьте имя")
     return clean
 
-def login(store,username,password):
-    now=store.clock()
-    with store.tx() as c:
-        c.execute("DELETE FROM login_attempt WHERE at<=?",(now-60,))
-        if c.execute("SELECT COUNT(*) FROM login_attempt").fetchone()[0]>=120 or c.execute(
-            "SELECT COUNT(*) FROM login_attempt WHERE login=?",(username.lower(),)).fetchone()[0]>=6:
-            raise Fault(429,"Слишком много попыток. Подождите минуту.")
-        ticket=c.execute("INSERT INTO login_attempt VALUES (?,?)",(username.lower(),now)).lastrowid
-        row=c.execute("SELECT * FROM profiles WHERE owner=? COLLATE NOCASE AND salt IS NOT NULL",(username,)).fetchone()
+def login(store,username,password,source):
+    from .login_guard import check, fail, LIMIT
+    scopes=[("user:"+digest(username.lower()),LIMIT),("password:"+source,30)]
+    with store.lock:
+        check(store.db,store.clock(),scopes)
+        row=store.db.execute("SELECT * FROM profiles WHERE owner=? COLLATE NOCASE AND salt IS NOT NULL",(username,)).fetchone()
     result=password_hash(password,row["salt"] if row else secrets.token_bytes(16))
-    if not row or not secrets.compare_digest(result,row["verifier"]):
-        raise Fault(401,"Неверный логин или пароль")
     key=secrets.token_urlsafe(36)
     with store.tx() as c:
-        if not c.execute("SELECT 1 FROM people WHERE id=? AND token_hash=?",(row["owner"],row["binding"])).fetchone():
-            raise Fault(401,"Неверный логин или пароль")
-        c.execute("DELETE FROM login_attempt WHERE rowid=?",(ticket,))
-        c.execute("DELETE FROM sessions WHERE expires<=?",(now,))
-        c.execute("INSERT INTO sessions VALUES (?,?,?,?)",(digest(key),row["owner"],row["binding"],now+3600))
-        c.execute("DELETE FROM sessions WHERE owner=? AND rowid NOT IN (SELECT rowid FROM sessions WHERE owner=? ORDER BY rowid DESC LIMIT 5)",(row["owner"],)*2)
-    return {"session":key}
+        now=store.clock()
+        check(c,now,scopes)
+        if not row or not secrets.compare_digest(result,row["verifier"]) or not c.execute(
+            "SELECT 1 FROM people WHERE id=? AND token_hash=?",(row["owner"],row["binding"])).fetchone():
+            fail(c,now,scopes)
+        else:
+            c.execute("DELETE FROM auth_failures WHERE scope=?",(scopes[0][0],))
+            c.execute("DELETE FROM sessions WHERE expires<=?",(now,))
+            c.execute("INSERT INTO sessions VALUES (?,?,?,?)",(digest(key),row["owner"],row["binding"],now+3600))
+            c.execute("DELETE FROM sessions WHERE owner=? AND rowid NOT IN (SELECT rowid FROM sessions WHERE owner=? ORDER BY rowid DESC LIMIT 5)",(row["owner"],)*2)
+            return {"session":key}
+    raise Fault(401,"Неверный логин или пароль")
 
 def retire_students(store,cutoff):
     if not 0<cutoff<=store.clock():raise ValueError("Invalid cutoff")

@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from .store import Store, Fault, digest
-from . import portal,software,lending,panel
+from . import portal,software,lending,panel,login_guard
 from .assistant import ModelSettings
 from .panel import routes,installer_available
 from fastapi.exceptions import RequestValidationError
@@ -154,7 +154,9 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   # Pydantic error details may echo sensitive inputs.
   return JSONResponse({"detail":"Проверьте поля формы, формат ID и длину значений."},status_code=422)
  @app.exception_handler(Fault)
- async def fault(request,exc):return JSONResponse({"detail":exc.detail},status_code=exc.status)
+ async def fault(request,exc):
+  headers={"Retry-After":str(exc.retry_after)} if hasattr(exc,"retry_after") else {}
+  return JSONResponse({"detail":exc.detail},status_code=exc.status,headers=headers)
  @app.middleware("http")
  async def protection(request,call_next):
   # Separate network roles. The agent gateway serves no staff panel or secrets.
@@ -181,16 +183,24 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
  def bearer(auth):
   if not auth or not auth.startswith("Bearer ") or len(auth)>180 or not re.fullmatch(r"[A-Za-z0-9_-]+",auth[7:]):raise HTTPException(401,"Требуется действующий ключ")
   return auth[7:]
- def account(authorization:Annotated[str|None,Header()]=None):
-  token=bearer(authorization)
-  if surface=="combined" and admin_token and hmac.compare_digest(token,admin_token):return {"id":"bootstrap","role":"curator"}
+ def account(request:Request,authorization:Annotated[str|None,Header()]=None):
+  if not authorization:raise HTTPException(401,"Требуется вход")
+  scopes=[("key:"+login_guard.source(request,surface),login_guard.LIMIT)]
   with store.lock:
-   session=store.db.execute("SELECT id,role FROM sessions s JOIN people p ON p.id=s.owner AND p.token_hash=s.binding WHERE s.hash=? AND expires>?",(digest(token),store.clock())).fetchone()
-  identity=dict(session) if session else portal.identity(store,token)
-  if not identity:raise HTTPException(401,"Нужен действующий ключ доступа")
-  with store.lock:
-   if store.db.execute("SELECT 1 FROM directors WHERE owner=? UNION ALL SELECT 1 FROM view_only WHERE hash=?",(identity["id"],digest(token))).fetchone():identity["role"]="director"
-  return identity
+   try:token=bearer(authorization)
+   except HTTPException:token=None
+   if token:
+    session=store.db.execute("SELECT id,role FROM sessions s JOIN people p ON p.id=s.owner AND p.token_hash=s.binding WHERE s.hash=? AND expires>?",(digest(token),store.clock())).fetchone()
+    if session:return dict(session)
+   login_guard.check(store.db,store.clock(),scopes)
+   if token:
+    if surface=="combined" and admin_token and hmac.compare_digest(token,admin_token):return {"id":"bootstrap","role":"curator"}
+    identity=portal.identity(store,token)
+    if identity:return identity
+   with store.tx() as c:
+    login_guard.check(c,store.clock(),scopes)
+    login_guard.fail(c,store.clock(),scopes)
+  raise HTTPException(401,"Нужен действующий ключ доступа")
  def staff(identity:Annotated[dict,Depends(account)],authorization:Annotated[str|None,Header()]=None):
   if identity["role"]!="curator":raise HTTPException(403,"Этот раздел доступен куратору")
   h=digest(bearer(authorization))
@@ -211,11 +221,7 @@ def create_app(db_path,admin_token,demo=False,clock=None,background=True,ai_conf
   common={"version":__version__,"staff":identity,"theme":portal.theme(store,identity)}
   with store.lock:
    profile=store.db.execute("SELECT display FROM profiles WHERE owner=?",(identity["id"],)).fetchone()
-   title=store.db.execute("SELECT title FROM titles WHERE owner=?",(identity["id"],)).fetchone()
   if profile:common["staff"]=identity|{"display":profile[0]}
-  if title:common["staff"]=common["staff"]|{"title":title[0]}
-  if identity["role"]=="director":
-   return common|portal.summary(store.snapshot())
   if identity["role"]=="student":
    return common|{"loans":portal.student_view(store,identity)}
   return store.snapshot()|common|{"reports":lending.reports(store),"demo":demo,"installer":installer_available(request,surface)}|settings.public
