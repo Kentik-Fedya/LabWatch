@@ -432,6 +432,14 @@ def main():
                         navigate(title)
                         expect(p.locator("#page-title")).to_have_text(title)
                         assert p.evaluate("document.documentElement.scrollWidth <= window.innerWidth+1"),(width,title)
+                        if title=="Профиль":
+                            p.locator("#logout").hover()
+                            assert p.evaluate("""()=>{
+                                const profile=document.querySelector('#subtitle'), exit=document.querySelector('#logout');
+                                const a=profile.getBoundingClientRect(), b=exit.getBoundingClientRect();
+                                const gap=innerWidth<=800 ? b.left-a.right : b.top-a.bottom;
+                                return gap>=7.5 && getComputedStyle(profile).backgroundColor!==getComputedStyle(exit).backgroundColor
+                            }"""),width
                         if title=="Помощник":
                             expect(p.locator("#ask-text")).to_be_visible()
                             expect(p.locator(".composer .send")).to_be_in_viewport()

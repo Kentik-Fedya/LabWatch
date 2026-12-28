@@ -23,9 +23,18 @@ nav{gap:3px;margin-top:32px}
 .nav-button.active{color:var(--strong);font-weight:650}
 button[data-page="assistant"]{margin-top:24px}
 button[data-page="assistant"]::before{top:-14px}
-.side-bottom{padding-top:16px}
+.side-bottom{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding-top:16px}
 #subtitle{border-radius:14px;font-size:14px;font-weight:600;min-height:44px}
-#subtitle:hover,#subtitle[aria-current=page]{background:var(--tint);color:var(--strong)}
+#subtitle[aria-current=page]{background:var(--tint);color:var(--strong)}
+@media(hover:hover){
+ #subtitle:hover{background:var(--tint);color:var(--strong)}
+ #logout:hover{background:color-mix(in srgb,var(--red) 9%,var(--nav));color:var(--red)}
+ #logout:hover .ico{color:inherit}
+}
+@media(hover:none){
+ #logout:hover{background:transparent}
+}
+#logout:active{background:color-mix(in srgb,var(--red) 14%,var(--nav));color:var(--red)}
 #subtitle .account-name,#subtitle small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #subtitle small{margin-top:2px}
 #subtitle small{font-weight:400;font-size:12px}
@@ -129,7 +138,7 @@ button[data-page="assistant"]::before{top:-14px}
  .main{padding:18px 14px}.topbar{margin-bottom:17px}.top-actions{gap:5px}.topbar h1{font-size:26px}
  .topbar .primary{font-size:13px;padding:10px 11px}.table-wrap{overflow:auto}
  input,textarea,select{font-size:16px}
- .side-bottom{display:flex;align-items:center;gap:4px;margin:0}
+ .side-bottom{display:flex;align-items:center;margin:0}
  #subtitle{width:auto;max-width:clamp(80px,28vw,155px);padding:5px 8px;text-align:right}
  #subtitle .ico,#logout span{display:none}
  #logout{width:42px;height:44px;justify-content:center;padding:0}
