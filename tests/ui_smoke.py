@@ -65,6 +65,46 @@ def main():
                 p.locator("#orb").click()
                 ray(".mini-welcome")
                 expect(p.locator("#mini-device")).not_to_be_visible()
+                def check_spacing(page):
+                    # Compare real boxes, including separate rows after wrapping.
+                    problems=page.evaluate("""()=>{
+                        const groups=['#nav','.side-bottom','.chips','.actions','#members .account-row>div',
+                            '.swatches','#quick-theme','.stats','#chat-tools','.prompts','.answer-tools',
+                            '.hero-buttons','#mini header','.setup-links'];
+                        const failures=[];
+                        for(const group of document.querySelectorAll(groups.join(','))){
+                            const buttons=[...group.querySelectorAll(':scope > :is(button,a,select)')]
+                                .map(el=>el.getBoundingClientRect()).filter(r=>r.width && r.height);
+                            buttons.forEach((a,i)=>{
+                                for(const b of buttons.slice(i+1)){
+                                    const gap=Math.max(b.left-a.right,a.left-b.right,b.top-a.bottom,a.top-b.bottom);
+                                    if(gap<7.5) failures.push([group.id||group.className,i,gap]);
+                                }
+                            });
+                        }
+                        return failures;
+                    }""")
+                    assert not problems,(page.viewport_size,problems)
+
+                def check_selection(selected,neighbor):
+                    p.locator(neighbor).first.hover()
+                    # Wait for the background transition before comparing the two states.
+                    p.wait_for_function("""([active,other])=>{
+                        const a=document.querySelector(active), b=document.querySelector(other);
+                        if(!a || !b || a.getAnimations().length || b.getAnimations().length) return false;
+                        const style=getComputedStyle(a);
+                        return style.backgroundColor!==getComputedStyle(b).backgroundColor;
+                    }""",arg=[selected,neighbor])
+                    assert p.locator(selected).evaluate(r"""el=>{
+                        const luminance=color=>{
+                            const [r,g,b]=color.match(/[0-9.]+/g).slice(0,3).map(n=>n/255)
+                                .map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
+                            return r*.2126+g*.7152+b*.0722;
+                        };
+                        const s=getComputedStyle(el), a=luminance(s.color), b=luminance(s.backgroundColor);
+                        return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5;
+                    }"""),selected
+
                 def centered(selector):
                     assert p.locator(selector).evaluate("""el=>{
                         const a=el.getBoundingClientRect(),b=el.querySelector('svg').getBoundingClientRect();
@@ -77,8 +117,10 @@ def main():
                         return bottom>=0 && bottom<=20 && rect.top>=0 && rect.height<460
                     }""")
                 check_mini()
+                check_spacing(p)
                 p.set_viewport_size({"width":350,"height":700})
                 check_mini()
+                check_spacing(p)
                 for selector in ("html", ".sidebar", "#nav", "#mini-log"):
                     expect(p.locator(selector)).to_have_css("scrollbar-width","none")
                 assert p.locator("#nav").evaluate("""nav=>{
@@ -188,6 +230,7 @@ def main():
                 mobile.locator("#login-form button").click()
                 mobile.locator('[data-action="take"]').click()
                 expect(mobile.locator(".learner")).to_contain_text("QA-01")
+                check_spacing(mobile)
                 assert mobile.evaluate("document.documentElement.scrollWidth<=innerWidth")
                 navigate("Обзор")
                 p.evaluate("() => refresh(true)")
@@ -244,6 +287,7 @@ def main():
                 expect(p.locator("dialog")).to_contain_text("Ошибки диска")
                 expect(p.locator("dialog")).to_contain_text("Доступно 3 из 8 ГиБ")
                 expect(p.locator("dialog")).to_contain_text("Доступно 96 из 256 ГиБ")
+                check_spacing(p)
                 p.locator("dialog [data-action=pause]").click()
                 expect(p.locator("dialog")).to_contain_text("Возобновить сбор")
                 assert request("/api/agent/QA-01/control",agent,{})["paused"]
@@ -322,6 +366,7 @@ def main():
                 p.locator("#lesson-form [type=submit]").click()
                 expect(p.locator("dialog")).to_contain_text("lesson.txt")
                 assert not request("/api/materials",admin)["items"]
+                check_spacing(p)
                 p.locator("dialog [data-action=send-lesson]").click()
                 expect(p.locator("#lesson-status")).to_contain_text("0 из 1")
                 lesson=request("/api/agent/QA-02/control",agent2,{})["lesson"]
@@ -385,11 +430,20 @@ def main():
                     p.locator(".swatch[data-id="+color+"]").click()
                     expect(p.locator("html")).to_have_attribute("data-theme",color)
                     idle()
+                    check_spacing(p)
+                    navigate("Агенты")
+                    check_selection("#nav .active","#nav [data-page=devices]")
+                    check_selection(".chip[aria-pressed=true]",".chip[aria-pressed=false]")
+                    for width in (350,390,800,1024,1440):
+                        p.set_viewport_size({"width":width,"height":844})
+                        check_spacing(p)
+                    navigate("Профиль")
                     if color in ("sakura","mint"):
                         src="/static/ray-"+color+".webp"
                         expect(p.locator("#orb img")).to_have_attribute("src",src)
                         navigate("Обзор")
                         expect(p.locator("#hero-ray #orb")).to_be_visible()
+                        check_spacing(p)
                         assert p.locator("#hero-ray img").evaluate("async img=>{await img.decode();return img.naturalWidth===512}")
                         p.locator("#orb").click()
                         expect(p.locator("#mini")).to_be_visible()
@@ -400,6 +454,7 @@ def main():
                         expect(p.locator(".chat-welcome .ray-art")).to_have_attribute("src",src)
                         for width in (350,390,1024,1440):
                             p.set_viewport_size({"width":width,"height":844})
+                            check_spacing(p)
                             assert p.evaluate("document.documentElement.scrollWidth <= innerWidth+1"),(width,color)
                         navigate("Профиль")
                 navigate("Настройки")
@@ -432,6 +487,7 @@ def main():
                         navigate(title)
                         expect(p.locator("#page-title")).to_have_text(title)
                         assert p.evaluate("document.documentElement.scrollWidth <= window.innerWidth+1"),(width,title)
+                        check_spacing(p)
                         if title=="Профиль":
                             p.locator("#logout").hover()
                             assert p.evaluate("""()=>{
@@ -490,6 +546,12 @@ def main():
                 navigate("Настройки")
                 expect(p.locator("#member-form")).to_have_count(0)
                 expect(p.locator("html")).to_have_attribute("data-theme","light")
+                for color in ("sakura","mint","dark","light"):
+                    p.locator(".swatch[data-id="+color+"]").click()
+                    expect(p.locator("html")).to_have_attribute("data-theme",color)
+                    idle()
+                    check_spacing(p)
+                    check_selection("#nav .active","#nav [data-page=student]")
                 p.locator("#logout").click()
                 p.locator("#key").fill(admin);p.locator("#login-form button").click()
                 expect(p.locator("html")).to_have_attribute("data-theme","dark")
